@@ -1,0 +1,886 @@
+diff --git a/apps/figcraft-web/src/main.rs b/apps/figcraft-web/src/main.rs
+index 76e36726..4d430dd4 100644
+--- a/apps/figcraft-web/src/main.rs
++++ b/apps/figcraft-web/src/main.rs
+@@ -58,6 +58,10 @@ mod embed_messages;
+ mod host;
+ #[cfg(target_arch = "wasm32")]
+ mod host_bridge;
++#[cfg(target_arch = "wasm32")]
++mod host_files;
++#[cfg(target_arch = "wasm32")]
++mod host_recovery;
+ #[cfg(any(target_arch = "wasm32", test))]
+ mod host_publish;
+ #[cfg(test)]
+@@ -82,7 +86,7 @@ mod present_entry_tests;
+ mod query;
+ #[cfg(test)]
+ mod query_tests;
+-#[cfg(any(target_arch = "wasm32", test))]
++#[cfg(test)]
+ mod recovery;
+ #[cfg(test)]
+ mod recovery_tests;
+diff --git a/apps/figcraft-web/src/web.rs b/apps/figcraft-web/src/web.rs
+index 779f803..4defedf 100644
+--- a/apps/figcraft-web/src/web.rs
++++ b/apps/figcraft-web/src/web.rs
+@@ -2,7 +2,7 @@
+ 
+ use figcraft_engine::Session;
+ use figcraft_engine::cmd::file::FileSnapshot;
+-use figcraft_ui_egui::{ContentsFuture, Delivery, FigApp, ManyContentsFuture, Services, TextFuture, ThumbnailFuture};
++use figcraft_ui_egui::{Delivery, DialogFuture, FigApp, ManyContentsFuture, ManyFuture, Services, TextFuture, ThumbnailFuture};
+ use wasm_bindgen::JsCast as _;
+ 
+ const CANVAS_ID: &str = "figcraft_canvas";
+@@ -19,17 +19,6 @@ const SHORTCUTS_KEY: &str = "figcraft.shortcuts";
+ /// The local storage key the board stickers used last are kept under ([`crate::kept`]): a JSON
+ /// list, newest first.
+ const STICKER_RECENTS_KEY: &str = "figcraft.stickerRecents";
+-/// The local storage key the recovery copies are kept under ([`crate::recovery`]): a JSON list of
+-/// base64 `.figcraft` files.
+-const RECOVERY_KEY: &str = "figcraft.recovery";
+-
+-thread_local! {
+-    /// The files with unsaved changes as of the last frame, for the panic hook ([`crate::recovery`]).
+-    static UNSAVED: std::cell::RefCell<crate::recovery::Unsaved> = std::cell::RefCell::default();
+-    /// Whether this page is a host's (`?host=parent`, `data-host="page"`): it keeps no recovery copies in local storage.
+-    static HOST_MODE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+-}
+-
+ pub fn start() {
+     eframe::WebLogger::init(log::LevelFilter::Info).ok();
+     // Before the runner's own hook, which logs the panic and then calls this one.
+@@ -65,7 +54,6 @@ pub fn start() {
+             .filter(|_| !embed_page && bridge.is_none() && page_meta("figcraft-workspace").is_some_and(|c| c.trim().eq_ignore_ascii_case("on")))
+             .map(crate::workspace::Workspace::new);
+         let app_bridge = bridge.clone();
+-        HOST_MODE.with(|h| h.set(bridge.is_some()));
+         let mut options = eframe::WebOptions::default();
+         // `?webgl`: force the WebGL2 backend (troubleshooting, and headless browsers whose WebGPU
+         // adapter request returns nothing).
+@@ -83,6 +71,7 @@ pub fn start() {
+                     // The UI runtime FigCraft's egui UI is hosted by; the page owns the canvas, so it has no window system.
+                     figcraft_ui_egui::framework::install_headless(&cc.egui_ctx);
+                     crate::host_bridge::install(cc.egui_ctx.clone());
++                    crate::host_files::install();
+                     if let Some(rs) = &cc.wgpu_render_state {
+                         log::info!("figcraft-web: wgpu backend {:?}", rs.adapter.get_info().backend);
+                     }
+@@ -121,7 +110,8 @@ pub fn start() {
+                     // does a host's page: the host keeps its files, and the copies are the origin's. An
+                     // embed above all: the page framing it must never get this site's files.
+                     let editor = app_bridge.is_none() && present.is_none() && embed.is_none();
+-                    let recovered = crate::recovery::reopen(&mut session, editor, take_unsaved);
++                    crate::host_files::restore_recents(&mut session);
++                    let recovered = if editor { crate::host_recovery::reopen(&mut session) } else { 0 };
+                     // Live sessions: the browser joins sessions and publishes files to servers;
+                     // whatever arrives on the socket wakes the page for a frame.
+                     let ctx = cc.egui_ctx.clone();
+@@ -220,25 +210,12 @@ fn keep_unsaved_on_panic() {
+         previous(info);
+         // Callbacks that run after the page stopped can panic again: the files are kept once.
+         ONCE.call_once(|| {
+-            let (unsaved, files) = UNSAVED.with(|u| u.try_borrow().map(|u| (u.count(), u.files())).unwrap_or_default());
+-            // A host page keeps the files itself (it hears `dirty`); copies here would open in whichever document starts next.
+-            let kept = (!HOST_MODE.with(|h| h.get()))
+-                .then(|| local_storage().map_or(0, |s| crate::recovery::store(files, |v| s.set_item(RECOVERY_KEY, v).is_ok())));
+-            show_stopped(&figcraft_ui_egui::browser_stopped(unsaved, kept));
++            let (unsaved, kept) = crate::host_recovery::keep_all();
++            show_stopped(&figcraft_ui_egui::browser_stopped(unsaved, Some(kept)));
+         });
+     }));
+ }
+ 
+-/// The files the last page kept when it stopped, removed from the storage.
+-fn take_unsaved() -> Option<String> {
+-    let storage = local_storage()?;
+-    let kept = storage.get_item(RECOVERY_KEY).ok().flatten();
+-    // Gone before they open: a copy that stops the page again must not come back on every reload
+-    // (once a frame ran, the files it opened are followed as any unsaved file).
+-    let _ = storage.remove_item(RECOVERY_KEY);
+-    kept
+-}
+-
+ /// Say on the page that it stopped (the canvas stays as it was).
+ fn show_stopped(text: &str) {
+     let Some(document) = web_sys::window().and_then(|w| w.document()) else { return };
+@@ -332,9 +309,12 @@ impl eframe::App for WebShell {
+     /// so hidden tabs still advance autosave, live and control deadlines without painting, and
+     /// report unsaved changes to the host. `FigApp::ui` does not repeat it.
+     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+-        // Every frame, hidden or not, starts here: what the last one left is what a panic keeps.
+-        UNSAVED.with(|u| u.try_borrow_mut().map(|mut u| u.follow(&self.fig.session))).ok();
+         crate::host_bridge::drain(&mut self.fig, ctx);
++        crate::host_recovery::follow(&self.fig.session, ctx);
++        if crate::host_recovery::just_failed() {
++            self.fig.toast("The recovery copy could not be saved. Save your design to keep your changes.");
++        }
++        crate::host_files::follow_recents(&self.fig.session);
+         // Files the host sent join the app's own open queue (a dropped file's), and its answers to
+         // confirmed saves land, in the order they came (crate::host).
+         if let Some(bridge) = &self.host {
+@@ -372,6 +352,7 @@ impl eframe::App for WebShell {
+         crate::pasted::begin_frame(&mut self.fig, raw_input, ctx);
+         // A pen's pressure from the page's pointer events, which egui's events don't carry (crate::pen).
+         self.fig.canvas.set_pen_pressure(crate::pen::take());
++        crate::host_bridge::hold_input(raw_input);
+     }
+ 
+     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+@@ -394,7 +375,7 @@ impl eframe::App for WebShell {
+             self.fig.run("text.refit", serde_json::json!({}));
+         }
+         if !ui.ctx().will_discard() {
+-            crate::host_bridge::publish_state(&self.fig, ui.ctx());
++            crate::host_bridge::publish_state(&mut self.fig, ui.ctx());
+         }
+     }
+ }
+@@ -423,17 +404,26 @@ struct WebServices {
+ }
+ 
+ impl Services for WebServices {
+-    /// An `<input type="file">` taking `exts`, clicked; its file is read once picked.
+-    fn pick_open_contents(&mut self, _title: &str, exts: &[&str]) -> Option<ContentsFuture> {
+-        let accept = exts.iter().map(|e| format!(".{e}")).collect::<Vec<_>>().join(",");
+-        Some(Box::pin(async move {
+-            pick_file(&accept).await.unwrap_or_else(|e| {
+-                log::error!("couldn't open a file: {e:?}");
+-                None
+-            })
+-        }))
++    fn pick_open(&mut self, _title: &str, exts: &[&str]) -> DialogFuture {
++        let picked = crate::host_files::pick_open(exts.iter().map(|ext| (*ext).to_owned()).collect(), false);
++        Box::pin(async move { picked.await?.into_iter().next() })
++    }
++    fn pick_open_many(&mut self, _title: &str, exts: &[&str]) -> ManyFuture {
++        Box::pin(crate::host_files::pick_open(exts.iter().map(|ext| (*ext).to_owned()).collect(), true))
++    }
++    fn pick_save(&mut self, _title: &str, name: &str, exts: &[&str]) -> DialogFuture {
++        Box::pin(crate::host_files::pick_save(name.to_owned(), exts.iter().map(|ext| (*ext).to_owned()).collect()))
++    }
++    fn may_revert(&mut self, name: &str) -> bool {
++        crate::host_files::call("mayRevert", &[name.into()]).is_ok()
+     }
+-    /// [`Self::pick_open_contents`] with the input taking several files.
++    fn pick_folder(&mut self, _title: &str) -> DialogFuture {
++        Box::pin(crate::host_files::pick_folder())
++    }
++    fn reveal_path(&mut self, path: &std::path::Path) {
++        crate::host_files::reveal(path);
++    }
++    /// An `<input type="file">` taking several files of `exts`, clicked; they are read once picked.
+     fn pick_open_contents_many(&mut self, _title: &str, exts: &[&str]) -> Option<ManyContentsFuture> {
+         let accept = exts.iter().map(|e| format!(".{e}")).collect::<Vec<_>>().join(",");
+         Some(Box::pin(async move {
+@@ -452,7 +442,7 @@ impl Services for WebServices {
+         }))
+     }
+     fn downloads(&self) -> bool {
+-        true
++        false
+     }
+     /// A Blob behind a temporary `<a download>` link, clicked and removed; in host mode the file
+     /// goes to the host page instead ([`crate::host`]).
+@@ -589,14 +579,7 @@ impl Services for WebServices {
+     }
+ }
+ 
+-/// The file picked in the browser's file picker (`accept`: the extensions it offers), with its
+-/// name; `None` when the picker is cancelled, `Some(Err)` with what to tell the user when the file
+-/// can't be read.
+-async fn pick_file(accept: &str) -> Result<Option<Result<(String, Vec<u8>), String>>, wasm_bindgen::JsValue> {
+-    Ok(pick_files(accept, false).await?.and_then(|files| files.into_iter().next()))
+-}
+-
+-/// [`pick_file`] for one or, when `multiple`, several files: each read in turn, in the order the
++/// The files picked in the browser's file picker, one or, when `multiple`, several: each read in turn, in the order the
+ /// picker lists them; `None` when the picker is cancelled or picked nothing.
+ async fn pick_files(accept: &str, multiple: bool) -> Result<Option<Vec<Result<(String, Vec<u8>), String>>>, wasm_bindgen::JsValue> {
+     let window = web_sys::window().ok_or("no window")?;
+diff --git a/crates/engine/src/assets/library.rs b/crates/engine/src/assets/library.rs
+index 11ea4d68..6fb392cc 100644
+--- a/crates/engine/src/assets/library.rs
++++ b/crates/engine/src/assets/library.rs
+@@ -797,17 +797,10 @@ fn now() -> Option<std::time::SystemTime> {
+ }
+ 
+ /// Observe the generation of a confined native file for cache and save-conflict checks.
+-#[cfg(not(target_arch = "wasm32"))]
+ pub(crate) fn stat(path: &str) -> std::result::Result<Stamp, String> {
+     crate::file_access::stamp(path).map_err(|e| e.to_string())
+ }
+ 
+-/// Browser sessions have no native filesystem stamps.
+-#[cfg(target_arch = "wasm32")]
+-pub(crate) fn stat(_path: &str) -> std::result::Result<Stamp, String> {
+-    Err(NO_FILES.into())
+-}
+-
+ /// A library read from a file or a server, with the modes chosen inside its instances marked when
+ /// it was published before they were overrides ([`crate::components::mark_layer_modes`]).
+ pub(crate) fn settled(mut lib: PublishedLibrary) -> PublishedLibrary {
+diff --git a/crates/engine/src/automation/file_access.rs b/crates/engine/src/automation/file_access.rs
+index 3da64b7c..0e8d5b97 100644
+--- a/crates/engine/src/automation/file_access.rs
++++ b/crates/engine/src/automation/file_access.rs
+@@ -28,6 +28,11 @@ use craft_docpath::Refused;
+ 
+ use crate::{EngineError, Result};
+ 
++#[cfg(target_arch = "wasm32")]
++mod host_files;
++#[cfg(target_arch = "wasm32")]
++pub use host_files::{HostFiles, HostStat, create_dir_all, exists, install_host, is_gone, read_capped, stamp, stat, write_over};
++
+ /// What a command does with a file.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub enum Access {
+@@ -660,6 +665,7 @@ fn size(bytes: u64) -> String {
+ /// The bytes of file `path`, at most `max` of them. A folder, a device, a pipe or a file larger
+ /// than `max` is refused before anything is read, so a path a caller gives can't fill memory or
+ /// wait forever (#1114). Every whole-file read of a path goes through here.
++#[cfg(not(target_arch = "wasm32"))]
+ pub fn read_capped(path: impl AsRef<Path>, max: u64) -> Result<Vec<u8>> {
+     use std::io::Read as _;
+     let path = path.as_ref();
+@@ -718,12 +724,14 @@ pub fn is_dir(path: impl AsRef<Path>) -> bool {
+ }
+ 
+ /// Whether `path` exists (false when it may not be read).
++#[cfg(not(target_arch = "wasm32"))]
+ pub fn exists(path: impl AsRef<Path>) -> bool {
+     metadata(path).is_ok()
+ }
+ 
+ /// Whether the file system says `path` isn't there: not when it may not be read, or when looking
+ /// fails another way (no permission now, a drive not ready), which may pass.
++#[cfg(not(target_arch = "wasm32"))]
+ pub fn is_gone(path: impl AsRef<Path>) -> bool {
+     allow(path.as_ref(), Access::Read).is_ok_and(|p| std::fs::metadata(p).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound))
+ }
+@@ -844,9 +852,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+ }
+ 
+ #[cfg(target_arch = "wasm32")]
+-fn write_atomic(_: &Path, _: &[u8]) -> std::io::Result<()> {
+-    Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "no file system in the browser"))
+-}
++use host_files::write_atomic;
+ 
+ /// A file's saved generation. Identity distinguishes atomic replacements made within the same
+ /// filesystem timestamp tick, even when the encoded files have the same length (#1388).
+@@ -891,6 +897,7 @@ impl Stamp {
+ 
+ /// Read a confined file's size, modification time and native identity without retaining an open
+ /// descriptor. Non-files and paths outside the active read roots are refused.
++#[cfg(not(target_arch = "wasm32"))]
+ pub fn stamp(path: impl AsRef<Path>) -> Result<Stamp> {
+     use std::hash::{Hash, Hasher};
+ 
+@@ -910,6 +917,7 @@ pub fn stamp(path: impl AsRef<Path>) -> Result<Stamp> {
+ }
+ 
+ /// Create folder `path` and the folders above it that are missing.
++#[cfg(not(target_arch = "wasm32"))]
+ pub fn create_dir_all(path: impl AsRef<Path>) -> Result<()> {
+     let path = path.as_ref();
+     std::fs::create_dir_all(allow(path, Access::Write)?).map_err(io(path))
+diff --git a/crates/engine/src/automation/file_access/host_files.rs b/crates/engine/src/automation/file_access/host_files.rs
+new file mode 100644
+index 0000000..5db8238
+--- /dev/null
++++ b/crates/engine/src/automation/file_access/host_files.rs
+@@ -0,0 +1,71 @@
++use std::path::Path;
++use std::sync::OnceLock;
++use std::time::SystemTime;
++
++use super::{Access, EngineError, Result, Stamp, allow, io, size};
++
++pub struct HostStat {
++    pub len: u64,
++    pub modified: SystemTime,
++    pub created: SystemTime,
++}
++
++pub struct HostFiles {
++    pub read: fn(&Path, u64) -> std::io::Result<Vec<u8>>,
++    pub write: fn(&Path, &[u8], Option<(u64, SystemTime)>) -> std::io::Result<HostStat>,
++    pub stat: fn(&Path) -> std::io::Result<HostStat>,
++}
++
++static HOST: OnceLock<HostFiles> = OnceLock::new();
++
++pub fn install_host(files: HostFiles) {
++    HOST.set(files).ok();
++}
++
++fn host() -> std::io::Result<&'static HostFiles> {
++    HOST.get().ok_or_else(|| std::io::Error::new(std::io::ErrorKind::Unsupported, "no file system in the browser"))
++}
++
++pub fn stat(path: impl AsRef<Path>) -> std::io::Result<HostStat> {
++    host().and_then(|files| (files.stat)(path.as_ref()))
++}
++
++pub fn read_capped(path: impl AsRef<Path>, max: u64) -> Result<Vec<u8>> {
++    let path = path.as_ref();
++    let path = &allow(path, Access::Read)?;
++    let len = stat(path).map_err(io(path))?.len;
++    if len > max {
++        return Err(EngineError::Other(format!("{}: is {}, more than the {} allowed here", path.display(), size(len), size(max))));
++    }
++    host().and_then(|files| (files.read)(path, max)).map_err(io(path))
++}
++
++pub(super) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
++    host().and_then(|files| (files.write)(path, bytes, None)).map(|_| ())
++}
++
++pub fn write_over(path: impl AsRef<Path>, bytes: &[u8], was: Option<&Stamp>) -> Result<Stamp> {
++    let path = path.as_ref();
++    let resolved = allow(path, Access::Write)?;
++    let was = was.and_then(|was| Some((was.len, was.modified?)));
++    let HostStat { len, modified, .. } = host().and_then(|files| (files.write)(&resolved, bytes, was)).map_err(io(path))?;
++    Ok(Stamp { len, modified: Some(modified), identity: None })
++}
++
++pub fn exists(path: impl AsRef<Path>) -> bool {
++    allow(path, Access::Read).is_ok_and(|path| stat(path).is_ok())
++}
++
++pub fn is_gone(path: impl AsRef<Path>) -> bool {
++    allow(path, Access::Read).is_ok_and(|path| stat(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound))
++}
++
++pub fn stamp(path: impl AsRef<Path>) -> Result<Stamp> {
++    let path = allow(path, Access::Read)?;
++    let HostStat { len, modified, .. } = stat(&path).map_err(io(&path))?;
++    Ok(Stamp { len, modified: Some(modified), identity: None })
++}
++
++pub fn create_dir_all(path: impl AsRef<Path>) -> Result<()> {
++    allow(path, Access::Write).map(|_| ())
++}
+diff --git a/crates/engine/src/cmd/create.rs b/crates/engine/src/cmd/create.rs
+index 9d5c9987..73738e06 100644
+--- a/crates/engine/src/cmd/create.rs
++++ b/crates/engine/src/cmd/create.rs
+@@ -603,16 +603,10 @@ fn free_spot(s: &Session, w: f64, h: f64) -> Result<(f64, f64)> {
+ }
+ 
+ /// An image file to place: no larger than a document takes an image from outside (#1114).
+-#[cfg(not(target_arch = "wasm32"))]
+ pub(super) fn read_path(path: &str) -> Result<Vec<u8>> {
+     crate::file_access::read_capped(path, figcraft_doc::ImageData::MAX_BYTES)
+ }
+ 
+-#[cfg(target_arch = "wasm32")]
+-pub(super) fn read_path(path: &str) -> Result<Vec<u8>> {
+-    Err(crate::EngineError::Other(format!("{path}: files can't be read in the browser")))
+-}
+-
+ /// Register image `bytes` with `doc`, as [`figcraft_format::add_image`] does, once they prove to
+ /// decode: their header alone can look fine on a damaged file, which would then show as an empty
+ /// box with nothing said (#1474). The decode is the renderer's own, cached, so drawing the image
+diff --git a/crates/engine/src/cmd/file/load.rs b/crates/engine/src/cmd/file/load.rs
+index 1ec657f0..13f07342 100644
+--- a/crates/engine/src/cmd/file/load.rs
++++ b/crates/engine/src/cmd/file/load.rs
+@@ -21,16 +21,10 @@ pub(crate) fn recovered_from(bytes: &[u8]) -> Result<(DocState, usize)> {
+ /// opens, while a device, a pipe or an absurd file is refused before it is read (#1114).
+ pub const MAX_DOCUMENT_FILE: u64 = 16 << 30;
+ 
+-#[cfg(not(target_arch = "wasm32"))]
+ pub(super) fn read(path: &str) -> Result<Vec<u8>> {
+     crate::file_access::read_capped(path, MAX_DOCUMENT_FILE)
+ }
+ 
+-#[cfg(target_arch = "wasm32")]
+-pub(super) fn read(path: &str) -> Result<Vec<u8>> {
+-    Err(EngineError::Other(format!("{path}: no file system in the browser")))
+-}
+-
+ /// The bytes of file `path`, refused when it's larger than `max`.
+ pub(crate) fn read_capped(path: &str, max: u64) -> Result<Vec<u8>> {
+     crate::file_access::read_capped(path, max)
+@@ -39,16 +33,10 @@ pub(crate) fn read_capped(path: &str, max: u64) -> Result<Vec<u8>> {
+ /// Write `bytes` to `path` through a uniquely named, exclusively created staging file and one
+ /// atomic rename (see [`figcraft_format::write_file_atomic`]): a failed or interrupted write never
+ /// truncates `path`, and no file or symlink at a staging name is ever written through.
+-#[cfg(not(target_arch = "wasm32"))]
+ pub(crate) fn write(path: &str, bytes: &[u8]) -> Result<()> {
+     crate::file_access::write(path, bytes)
+ }
+ 
+-#[cfg(target_arch = "wasm32")]
+-pub(crate) fn write(path: &str, _bytes: &[u8]) -> Result<()> {
+-    Err(EngineError::Other(format!("{path}: no file system in the browser")))
+-}
+-
+ pub(super) fn ext(path: &str) -> String {
+     std::path::Path::new(path).extension().and_then(std::ffi::OsStr::to_str).unwrap_or("").to_ascii_lowercase()
+ }
+diff --git a/crates/engine/src/cmd/file/open.rs b/crates/engine/src/cmd/file/open.rs
+index 2ff60a5..df71882 100644
+--- a/crates/engine/src/cmd/file/open.rs
++++ b/crates/engine/src/cmd/file/open.rs
+@@ -157,7 +157,7 @@ pub(crate) fn open(s: &mut Session, p: &Value) -> Result<Value> {
+     }
+     let summary = import_summary(&loaded.doc);
+     let images_left_out = if native { loaded.images_past_budget } else { 0 };
+-    let mut ds = DocState::new(loaded.doc, native.then(|| path.clone()))
++    let mut ds = DocState::new(loaded.doc, (native && ext(&path) == "figcraft").then(|| path.clone()))
+         .with_versions(loaded.versions)
+         .with_branches(loaded.branches)
+         .with_images_left_in_file(&path, images_left_out);
+diff --git a/crates/engine/src/cmd/file/save.rs b/crates/engine/src/cmd/file/save.rs
+index 908f829..97f62bd 100644
+--- a/crates/engine/src/cmd/file/save.rs
++++ b/crates/engine/src/cmd/file/save.rs
+@@ -205,6 +205,7 @@ fn refuse_overwriting_changes(on_disk: Option<&crate::library::Stamp>, path: &st
+ fn branch_tabs_saved(s: &mut Session, uid: u64) {
+     for tab in s.docs.iter_mut().filter(|d| d.branch_of.as_ref().is_some_and(|(m, _)| *m == uid)) {
+         tab.mark_saved();
++        tab.saved_doc = tab.document_itself().clone();
+     }
+ }
+ 
+@@ -264,15 +265,20 @@ fn save_native(s: &mut Session, i: usize, path: String, overwrite: bool) -> Resu
+ 
+ /// Write tab `i`'s file to `path` (its checks passed) and mark it saved.
+ #[cfg(target_arch = "wasm32")]
+-fn save_native(s: &mut Session, i: usize, path: String, _overwrite: bool) -> Result<Value> {
++fn save_native(s: &mut Session, i: usize, path: String, overwrite: bool) -> Result<Value> {
+     let ds = s.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
++    let same = !overwrite && ds.path.as_deref().is_some_and(|p| crate::file_access::same_file(p, &path));
++    let was = ds.on_disk.clone().filter(|_| same);
++    refuse_overwriting_changes(was.as_ref(), &path)?;
++    ds.end_preview();
+     let snapshot = named_snapshot(ds, &path);
+     let bytes = snapshot.encode_at(Some(&path))?;
+-    write(&path, &bytes)?;
++    let written = crate::file_access::write_over(&path, &bytes, was.as_ref())?;
+     let snapshot_doc = snapshot.doc.clone();
+     ds.doc = snapshot.doc;
+     ds.path = Some(path.clone());
+     ds.note_on_disk();
++    ds.on_disk = Some(written);
+     mark_saved(s, &json!({}))?;
+     remember(s, &path);
+     Ok(with_font_warning(&snapshot_doc, json!({"path": path, "bytes": bytes.len()})))
+diff --git a/crates/engine/src/doc_state.rs b/crates/engine/src/doc_state.rs
+index 1534a65..e5149af 100644
+--- a/crates/engine/src/doc_state.rs
++++ b/crates/engine/src/doc_state.rs
+@@ -234,6 +234,7 @@ pub struct DocState {
+     pub history: History,
+     pub(crate) saved_doc: Arc<Document>,
+     pub held: bool,
++    pub history_edits: u64,
+     pub path: Option<String>,
+     pub revision: u64,
+     pub view: ViewState,
+@@ -347,6 +348,7 @@ impl DocState {
+             checkpoint: None,
+             saved_doc: doc.clone(),
+             held: false,
++            history_edits: 0,
+             doc,
+             selection: Vec::new(),
+             page,
+@@ -495,6 +497,7 @@ impl DocState {
+     /// The branches, for editing (the file then has unsaved changes).
+     pub fn branches_mut(&mut self) -> &mut Vec<figcraft_format::Branch> {
+         self.versions_changed = true;
++        self.history_edits += 1;
+         &mut self.branches
+     }
+ 
+@@ -506,6 +509,7 @@ impl DocState {
+     /// The version history, for editing (the file then has unsaved changes).
+     pub fn versions_mut(&mut self) -> &mut Vec<figcraft_format::Version> {
+         self.versions_changed = true;
++        self.history_edits += 1;
+         &mut self.versions
+     }
+ 
+diff --git a/crates/engine/src/session/exec.rs b/crates/engine/src/session/exec.rs
+index 2902fb63..882c3810 100644
+--- a/crates/engine/src/session/exec.rs
++++ b/crates/engine/src/session/exec.rs
+@@ -39,7 +39,7 @@ fn command_carries_import_bytes(id: &str, params: &Value) -> bool {
+         "file.import" if params.get("files").is_some() => {
+             params["files"].as_array().is_some_and(|files| files.iter().any(|f| params::get(f, "data").is_some()))
+         }
+-        "file.import" | "file.open" | "image.place" | "image.replace" | "inspect.compare" => params::get(params, "data").is_some(),
++        "file.import" | "file.open" | "file.recover" | "image.place" | "image.replace" | "inspect.compare" => params::get(params, "data").is_some(),
+         "command.batch" => params.get("commands").and_then(Value::as_array).is_some_and(|commands| {
+             commands.iter().any(|c| {
+                 c.get("command").and_then(Value::as_str).zip(c.get("params")).is_some_and(|(id, params)| command_carries_import_bytes(id, params))
+diff --git a/crates/format/src/images_beside.rs b/crates/format/src/images_beside.rs
+index 86dc2984..8bf3d77e 100644
+--- a/crates/format/src/images_beside.rs
++++ b/crates/format/src/images_beside.rs
+@@ -13,8 +13,6 @@
+ //! The list is an entry of its own: a reader that doesn't know it opens the archive without the
+ //! images it lists.
+ 
+-#![cfg(not(target_arch = "wasm32"))]
+-
+ use std::collections::{BTreeMap, BTreeSet};
+ use std::io::{Read, Seek, Write};
+ 
+diff --git a/crates/format/src/lib.rs b/crates/format/src/lib.rs
+index d23c7a9..81c07f9 100644
+--- a/crates/format/src/lib.rs
++++ b/crates/format/src/lib.rs
+@@ -26,7 +26,6 @@ pub mod dtcg;
+ pub mod fig;
+ #[cfg(not(target_arch = "wasm32"))]
+ pub mod image_store;
+-#[cfg(not(target_arch = "wasm32"))]
+ pub mod images_beside;
+ pub mod jpeg;
+ pub mod library;
+@@ -49,7 +48,6 @@ pub mod xd;
+ pub use density::{pixel_density, placed_size};
+ #[cfg(not(target_arch = "wasm32"))]
+ pub use image_store::{DEFAULT_ENCODED_CACHE_BYTES, ZipImageStore};
+-#[cfg(not(target_arch = "wasm32"))]
+ pub use images_beside::{IMAGES_BESIDE, ImagesBeside, join_images_beside, save_bytes_images_beside};
+ pub use library::{is_valid_library_id, read_library, read_library_within};
+ #[cfg(not(target_arch = "wasm32"))]
+@@ -250,7 +248,7 @@ pub fn add_image(doc: &mut Document, bytes: Vec<u8>) -> Result<(String, u32, u32
+ pub fn prepare_image(bytes: Vec<u8>) -> Result<(Vec<u8>, u32, u32), FormatError> {
+     let bytes = developed_if_raw(bytes)?;
+     if let Some(format) = desktop_image_format(&bytes) {
+-        return Err(FormatError::Corrupt(format!("{} images require the desktop app; convert to PNG, JPEG or WebP for the browser", format.name())));
++        return Err(FormatError::Corrupt(format!("{} images cannot be opened here; convert to PNG, JPEG or WebP", format.name())));
+     }
+     #[cfg(target_arch = "wasm32")]
+     if video::looks_like_movie(&bytes) {
+diff --git a/crates/format/src/version_store.rs b/crates/format/src/version_store.rs
+index 515ebba2..354f60ae 100644
+--- a/crates/format/src/version_store.rs
++++ b/crates/format/src/version_store.rs
+@@ -152,10 +152,11 @@ impl<W: Write> Write for MergeObject<W> {
+ fn write_serialized_json_entry<W: Write + Seek, T: serde::Serialize>(
+     writer: &mut ZipWriter<W>,
+     name: &str,
++    options: SimpleFileOptions,
+     doc: &Document,
+     payload: &T,
+ ) -> Result<(), FormatError> {
+-    writer.start_file(name, deflate_options(true)).map_err(io_err)?;
++    writer.start_file(name, options).map_err(io_err)?;
+     let mut buf = BufWriter::with_capacity(256 * 1024, writer);
+     let images = native_image_index(doc);
+     write!(buf, r#"{{"format":"{}","version":{},"imageIndex":"#, crate::FORMAT, crate::VERSION).map_err(io_err)?;
+@@ -174,9 +175,9 @@ pub(crate) fn write_json_entry<W: Write + Seek>(
+ ) -> Result<(), FormatError> {
+     if allow_compact {
+         let compact = crate::compact::CompactDocument::new(doc);
+-        write_serialized_json_entry(writer, name, doc, &compact)
++        write_serialized_json_entry(writer, name, deflate_options(true), doc, &compact)
+     } else {
+-        write_serialized_json_entry(writer, name, doc, doc)
++        write_serialized_json_entry(writer, name, deflate_options(true), doc, doc)
+     }
+ }
+ 
+@@ -262,7 +263,8 @@ pub(crate) fn write_archive<W: Write + Seek>(
+ ) -> Result<(), FormatError> {
+     let compact = crate::compact::CompactDocument::new(doc);
+     let allow_compact = compact.is_compact();
+-    write_serialized_json_entry(z, "document.json", doc, &compact)?;
++    let options = if beside.is_some() { stored_options(true) } else { deflate_options(true) };
++    write_serialized_json_entry(z, "document.json", options, doc, &compact)?;
+     let mut written = BTreeSet::new();
+     let branch_images = branches.iter().flat_map(|b| [&b.base.images, &b.head.images].into_iter().chain(b.versions.iter().map(Version::images)));
+     for (hash, img) in std::iter::once(&doc.images).chain(versions.iter().map(Version::images)).chain(branch_images).flatten() {
+diff --git a/crates/ui-egui/src/app/commands.rs b/crates/ui-egui/src/app/commands.rs
+index f26a835..c45bf6d 100644
+--- a/crates/ui-egui/src/app/commands.rs
++++ b/crates/ui-egui/src/app/commands.rs
+@@ -3,7 +3,7 @@ use super::{
+     live, menus, missing_fonts, plugins_ui, present, tabs, updates_ui, versions,
+ };
+ 
+-use crate::i18n::tr_noop;
++use crate::i18n::{tr_noop, trf};
+ 
+ /// The toggles [`FigApp::note_toggle`] announces: command, then what it says turned on and off.
+ pub(crate) const TOGGLE_NOTES: &[(&str, &str, &str)] = &[
+@@ -132,6 +132,10 @@ impl FigApp {
+     /// What follows a user's command that worked: the import report, missing fonts, a retry offer.
+     fn user_ran(&mut self, id: &str, params: Value, result: &Value) {
+         import_report::capture(self, id, &params, result);
++        if matches!(id, "file.open" | "file.openRecent") && result["stale"] == true {
++            let name = self.session.ds().map(|ds| ds.doc.name.clone()).unwrap_or_default();
++            self.toast(trf("Another program changed “{name}”. This is the copy you had open.", &[("name", &name)]));
++        }
+         missing_fonts::check_later(self, id, Some(result));
+         if result.get("retryWithHigherFigLimits").and_then(Value::as_bool) == Some(true) {
+             import_report::offer_retry(self, id, params, true);
+diff --git a/crates/ui-egui/src/home/home_recents.rs b/crates/ui-egui/src/home/home_recents.rs
+index 3ddcddb3..639dc839 100644
+--- a/crates/ui-egui/src/home/home_recents.rs
++++ b/crates/ui-egui/src/home/home_recents.rs
+@@ -368,6 +368,8 @@ pub struct Recents {
+ 
+ /// How often the dates of the recent files in view are read again (seconds).
+ const RECHECK_SECS: f64 = 2.0;
++#[cfg(target_arch = "wasm32")]
++const MAX_PREVIEWED: u64 = 64 << 20;
+ 
+ enum Job {
+     Stat(String),
+@@ -385,24 +387,54 @@ fn secs(t: std::io::Result<std::time::SystemTime>) -> Option<u64> {
+     t.ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs())
+ }
+ 
++#[cfg(target_arch = "wasm32")]
++fn stat_of(path: &str) -> Stat {
++    let Ok(meta) = figcraft_engine::file_access::stat(path) else { return Stat { exists: false, modified: None, created: None, version: None } };
++    Stat { exists: true, modified: secs(Ok(meta.modified)), created: secs(Ok(meta.created)), version: Some((meta.modified, meta.len)) }
++}
++
++#[cfg(not(target_arch = "wasm32"))]
++fn stat_of(path: &str) -> Stat {
++    let meta = std::fs::metadata(path).ok().filter(std::fs::Metadata::is_file);
++    Stat {
++        exists: meta.is_some(),
++        modified: meta.as_ref().and_then(|m| secs(m.modified())),
++        created: meta.as_ref().and_then(|m| secs(m.created())),
++        version: meta.as_ref().and_then(|m| Some((m.modified().ok()?, m.len()))),
++    }
++}
++
++#[cfg(target_arch = "wasm32")]
++fn preview_of(path: &str, fit: u32) -> Preview {
++    use figcraft_format::thumbnail::{archive_preview, decode_thumbnail};
++    let kind = FileKind::of(Path::new(path));
++    if !matches!(kind, FileKind::FigCraft | FileKind::Fig | FileKind::Image) {
++        return Preview::default();
++    }
++    let Ok(bytes) = figcraft_engine::file_access::read_capped(path, MAX_PREVIEWED) else { return Preview::default() };
++    match kind {
++        FileKind::Image => Preview { picture: decode_thumbnail(&bytes, fit), ..Preview::default() },
++        _ => archive_preview(std::io::Cursor::new(bytes), fit),
++    }
++}
++
++#[cfg(not(target_arch = "wasm32"))]
++fn preview_of(path: &str, fit: u32) -> Preview {
++    figcraft_format::thumbnail::file_preview(Path::new(path), fit)
++}
++
+ fn run(job: Job) -> Reply {
+     match job {
+         Job::Stat(path) => {
+-            let meta = std::fs::metadata(&path).ok().filter(std::fs::Metadata::is_file);
+-            let stat = Stat {
+-                exists: meta.is_some(),
+-                modified: meta.as_ref().and_then(|m| secs(m.modified())),
+-                created: meta.as_ref().and_then(|m| secs(m.created())),
+-                version: meta.as_ref().and_then(|m| Some((m.modified().ok()?, m.len()))),
+-            };
++            let stat = stat_of(&path);
+             Reply::Stat(path, stat)
+         }
+         Job::Preview(path, version) => {
+-            let preview = figcraft_format::thumbnail::file_preview(Path::new(&path), PICTURE_PX);
++            let preview = preview_of(&path, PICTURE_PX);
+             Reply::Preview(path, version, preview)
+         }
+         Job::Kind(path) => {
+-            let kind = figcraft_format::thumbnail::file_preview(Path::new(&path), 1).kind;
++            let kind = preview_of(&path, 1).kind;
+             Reply::Kind(path, kind)
+         }
+     }
+diff --git a/crates/ui-egui/src/menus.rs b/crates/ui-egui/src/menus.rs
+index 2f9bcfa..5e55795 100644
+--- a/crates/ui-egui/src/menus.rs
++++ b/crates/ui-egui/src/menus.rs
+@@ -2,6 +2,7 @@
+ //! Actions palette (⌘K / ⌘/).
+ 
+ use egui::{Align2, Color32, CornerRadius, Id, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
++use figcraft_engine::branches::needs_copy;
+ use figcraft_engine::catalog::{MENU, SEP};
+ use figcraft_engine::cmd::file::{clipboard_selection_name, copy_svg};
+ use serde_json::{Value, json};
+@@ -100,6 +101,13 @@ pub(crate) fn copy_file_id(app: &mut FigApp, uid: u64) {
+     app.toast(tr("File ID copied"));
+ }
+ 
++fn may_revert(app: &mut FigApp) -> bool {
++    let Some(name) = app.session.ds().ok().filter(|ds| ds.path.is_some() && needs_copy(&app.session, ds)).map(|ds| ds.doc.name.clone()) else {
++        return true;
++    };
++    app.services.may_revert(&name)
++}
++
+ /// Run a menu, shortcut or palette action by id: actions that need the UI (dialogs, panels, the
+ /// clipboard) are handled here, the rest go to the engine.
+ pub fn invoke(app: &mut FigApp, id: &str) {
+@@ -128,6 +136,11 @@ pub fn invoke(app: &mut FigApp, id: &str) {
+         // Layers marked on their smart-selection rings duplicate in line, making room in the row.
+         "edit.duplicate" if app.ui_context.clone().is_some_and(|ctx| crate::selection_spacing::duplicate_marked(app, &ctx)) => {}
+         "library.acceptUpdates" => crate::assets_panel::open_update_review(app),
++        "file.new" => {
++            crate::tabs::pause_present(app);
++            app.run(id, json!({}));
++            app.ui.home = false;
++        }
+         "file.open" => app.open_dialog(),
+         // From the keyboard, a menu or the Actions palette, typing goes on in what was made.
+         "board.nextSticky" | "board.mindMapAdd" | "board.mindMap" | "board.codeBlock" => {
+@@ -137,6 +150,11 @@ pub fn invoke(app: &mut FigApp, id: &str) {
+         "plugin.import" => crate::plugins_ui::import_dialog(app),
+         "file.import" => app.import_dialog(false),
+         "file.placeImage" => app.import_dialog(true),
++        "file.save" | "file.saveAs" if app.ui.home => app.toast(tr("Open a design to save it.")),
++        "file.save" | "file.saveAs" if app.ui.present.is_some() && !crate::tabs::present_owner_active(app) => {
++            app.toast(tr("Leave the presentation to save. Its design is closed."));
++        }
++        "file.revert" if !may_revert(app) => {}
+         "file.save" => app.save_in_background(),
+         "file.saveAs" => app.save_as_dialog(),
+         "file.openRecent" => {
+@@ -658,7 +676,7 @@ fn recent_menu(app: &mut FigApp, ui: &mut Ui, prefix: &str, key: &str, label: &s
+         for p in recents.iter().copied() {
+             let path = std::path::Path::new(p);
+             let name = path.file_name().map_or_else(|| p.clone(), |f| f.to_string_lossy().into_owned());
+-            let exists = path.exists();
++            let exists = figcraft_engine::file_access::exists(path);
+             if item(ui, &name, "", exists, false, t) && exists {
+                 picked = Some(json!({"path": p}));
+             }
+diff --git a/crates/ui-egui/src/app/files.rs b/crates/ui-egui/src/app/files.rs
+index d640b17..150bb3e 100644
+--- a/crates/ui-egui/src/app/files.rs
++++ b/crates/ui-egui/src/app/files.rs
+@@ -168,11 +168,24 @@ impl FigApp {
+ 
+     pub fn open_dialog(&mut self) {
+         // Opening needs no file in front: it goes ahead even if that file closed meanwhile.
+-        self.pick_file(i18n::tr("Open"), &super::open_extensions(), false, |app, file| {
+-            if app.run_user("file.open", file).is_some() {
+-                app.ui.home = false;
+-            }
+-        });
++        self.start_pick(
++            |services| {
++                let pick = services.pick_open_many(i18n::tr("Open"), &super::open_extensions());
++                Box::pin(async move { pick.await.map(Picked::Paths) })
++            },
++            false,
++            |app, picked| {
++                let Picked::Paths(paths) = picked else { return };
++                app.ui.pending_opens.extend(paths.into_iter().map(|path| crate::pending_open::PendingOpen {
++                    label: path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(),
++                    params: json!({"path": path}),
++                    command: "file.open",
++                    target: None,
++                    read: None,
++                    opened: None,
++                }));
++            },
++        );
+     }
+ 
+     pub fn import_dialog(&mut self, place: bool) {
+diff --git a/crates/ui-egui/src/pending_open.rs b/crates/ui-egui/src/pending_open.rs
+index ed0dd84..2a42de5 100644
+--- a/crates/ui-egui/src/pending_open.rs
++++ b/crates/ui-egui/src/pending_open.rs
+@@ -133,7 +133,7 @@ fn read_contents(app: &mut FigApp, ctx: &egui::Context) -> bool {
+ /// The card while files wait, then (once it has been on screen and their contents are read) open
+ /// them. Called before the import report, so a report for these files shows after them.
+ pub fn pending_opens(app: &mut FigApp, ctx: &egui::Context) {
+-    if !app.ui.fig_import_retries.is_empty() {
++    if !app.ui.fig_import_retries.is_empty() || app.ui.import_report.is_some() {
+         return;
+     }
+     let reading = read_contents(app, ctx);
+@@ -157,6 +157,7 @@ pub fn pending_opens(app: &mut FigApp, ctx: &egui::Context) {
+             let opened = pending.opened.take();
+             let result = run_pending(app, pending);
+             if result.is_some() && command == "file.open" {
++                crate::tabs::pause_present(app);
+                 app.ui.home = false;
+             }
+             if let Some(opened) = opened {
+@@ -171,7 +172,7 @@ pub fn pending_opens(app: &mut FigApp, ctx: &egui::Context) {
+                 });
+                 next_x = right.map(|r| r + IMPORT_GAP).or(next_x);
+             }
+-            if !app.ui.fig_import_retries.is_empty() {
++            if !app.ui.fig_import_retries.is_empty() || app.ui.import_report.is_some() {
+                 break;
+             }
+         }
+diff --git a/crates/ui-egui/src/services.rs b/crates/ui-egui/src/services.rs
+index e3b1437..5b4cc7e 100644
+--- a/crates/ui-egui/src/services.rs
++++ b/crates/ui-egui/src/services.rs
+@@ -23,6 +23,9 @@ pub trait Services {
+         let one = self.pick_open(title, exts);
+         Box::pin(async move { one.await.map(|p| vec![p]) })
+     }
++    fn may_revert(&mut self, _name: &str) -> bool {
++        true
++    }
+     /// Pick a file and read it, where the platform hands over a file's name and contents rather
+     /// than a path to it (the browser). `None`: the platform picks paths ([`Services::pick_open`]).
+     fn pick_open_contents(&mut self, _title: &str, _exts: &[&str]) -> Option<ContentsFuture> {
+diff --git a/crates/ui-egui/src/shortcuts.rs b/crates/ui-egui/src/shortcuts.rs
+index 00170b66..dc101045 100644
+--- a/crates/ui-egui/src/shortcuts.rs
++++ b/crates/ui-egui/src/shortcuts.rs
+@@ -88,7 +88,7 @@ pub(crate) fn applies(app: &FigApp, b: &keymap::Binding) -> bool {
+ }
+ 
+ /// The commands whose shortcuts still apply on the home screen, where the keymap doesn't run.
+-const HOME_COMMANDS: &[&str] = &["app.preferences", "file.reopenClosed"];
++const HOME_COMMANDS: &[&str] = &["app.preferences", "file.new", "file.open", "file.reopenClosed"];
+ 
+ /// The home screen's share of the keymap: a key bound (by default or by the user) to one of
+ /// [`HOME_COMMANDS`] runs it, unless a field has the keyboard.
+diff --git a/crates/ui-egui/src/windows.rs b/crates/ui-egui/src/windows.rs
+index 7a8e34a..bdcc39b 100644
+--- a/crates/ui-egui/src/windows.rs
++++ b/crates/ui-egui/src/windows.rs
+@@ -552,11 +552,14 @@ pub(crate) fn close_decision(app: &mut FigApp, ctx: &Context) -> CloseDecision {
+ /// The custom title bar's Close button uses the same unsaved-file check as a system close event.
+ /// Closing the last window quits without asking when quitting keeps the unsaved files
+ /// ([`FigApp::quit_keeps_unsaved`]).
+-pub(crate) fn request_close(app: &mut FigApp, ctx: &Context) {
++pub fn request_close(app: &mut FigApp, ctx: &Context) {
+     let quits = app.windows.current == 0 && app.windows.list.is_empty();
+     let unsaved = !app.unsaved().is_empty();
+     let keeps = unsaved && quits && app.quit_keeps_unsaved();
+     if unsaved && !keeps {
++        if matches!(app.ui.close_tab, Some(TabClose::Ask(_))) {
++            app.ui.close_tab = None;
++        }
+         app.ui.confirm_close = true;
+         ctx.request_repaint();
+     } else {
+@@ -681,6 +684,9 @@ pub enum TabClose {
+ pub(crate) fn ask_close_tab(app: &mut FigApp, i: usize) {
+     let Some(d) = app.session.docs.get(i) else { return };
+     if d.is_dirty() && d.branch_of.is_none() {
++        if app.ui.confirm_close {
++            return;
++        }
+         app.ui.find = None;
+         app.ui.close_tab = Some(TabClose::Ask(d.uid));
+     } else {

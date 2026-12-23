@@ -1,50 +1,87 @@
 import { randomUUID } from "node:crypto";
 import {
   chmodSync,
+  closeSync,
   constants,
   copyFileSync,
+  fstatSync,
+  linkSync,
   lstatSync,
+  mkdirSync,
+  openSync,
   readFileSync,
   realpathSync,
   renameSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, isAbsolute, join, normalize, parse } from "node:path";
+import { basename, dirname, isAbsolute, join, normalize, relative, sep } from "node:path";
 import { app } from "electron";
 import { settings, updateSettings } from "../settings";
 
-const MAX_KNOWN_FILES = 100;
+const CHANGED = "Another app changed this file while it was being saved, so it was not replaced. Use Save As to keep your version.";
+
+type Stamp = [size: number, modified: number];
 
 const chosen = new Set<string>();
-const saveFolders = new Set<string>();
-const stamps = new Map<string, string>();
-const seen = new Map<string, string>();
-const newFiles = new Set<string>();
-const ABSENT = "absent";
-let picked: string | undefined;
+const targets = new Map<string, Stamp | null>();
+let exporting: { folder: string; replaces?: boolean } | undefined;
 
 const forEditor = (path: string) => (process.platform === "win32" ? path.replaceAll("\\", "/") : path);
 
-function realPath(path: string) {
+function realPath(path: string): string {
   const file = normalize(path);
   try {
     return realpathSync.native(file);
   } catch {
-    return join(realpathSync.native(dirname(file)), basename(file));
+    const folder = dirname(file);
+    return folder === file ? file : join(realPath(folder), basename(file));
   }
 }
 
-function allowed(path: string) {
-  const file = realPath(path);
-  if (!chosen.has(file) && !settings().knownFiles.includes(file)) throw new Error("Open or save this file from the File menu first.");
+function isInside(folder: string, file: string) {
+  const path = relative(folder, file);
+  return path !== "" && path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path);
+}
+
+export const isLink = (file: string) => lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
+
+const hasLink = (folder: string, file: string): boolean => isInside(folder, file) && (isLink(file) || hasLink(folder, dirname(file)));
+
+const isNetworkPath = (file: string) => process.platform === "win32" && file.startsWith("\\\\");
+
+const isChosen = (file: string) => chosen.has(file) || settings().recentFiles.includes(file);
+
+const isExport = (file: string) => exporting !== undefined && isInside(exporting.folder, file);
+
+function stampOf(file: string): Stamp | null {
+  const details = statSync(file, { throwIfNoEntry: false });
+  return details ? [details.size, Math.floor(details.mtimeMs)] : null;
+}
+
+function known(path: string, matches: (file: string) => unknown) {
+  const written = normalize(path);
+  if (isNetworkPath(written) && !matches(written)) return undefined;
+  const file = realPath(written);
+  return matches(file) ? file : undefined;
+}
+
+export const isAllowed = (path: string) => known(path, isChosen) !== undefined;
+
+function granted(file: string | undefined) {
+  if (file === undefined) throw new Error("Open or save this file from the File menu first.");
   return file;
 }
 
-function remember(file: string) {
-  updateSettings({ knownFiles: [file, ...settings().knownFiles.filter((known) => known !== file)].slice(0, MAX_KNOWN_FILES) });
-  app.addRecentDocument(file);
+const allowed = (path: string) => granted(known(path, isChosen));
+
+export function reachable(path: string) {
+  const file = granted(known(path, (file) => isChosen(file) || isExport(file)));
+  if (exporting && hasLink(exporting.folder, normalize(path)))
+    throw new Error("This name is a link to another file or folder, so it was not replaced.");
+  return file;
 }
 
 export function allowFile(path: string) {
@@ -53,115 +90,94 @@ export function allowFile(path: string) {
   return forEditor(file);
 }
 
-export function allowSave(path: string) {
-  const file = realPath(path);
-  saveFolders.add(dirname(file));
-  picked = file;
-  seen.set(file, lstatSync(file, { throwIfNoEntry: false }) ? readStamp(file).join() : ABSENT);
-  return allowFile(path);
+export function allowTarget(path: string) {
+  const allowedPath = allowFile(path);
+  targets.set(realPath(path), stampOf(realPath(path)));
+  return allowedPath;
 }
 
-function unusedIn(folder: string, name: string) {
-  const { name: stem, ext } = parse(name);
-  for (let number = 0; ; number++) {
-    const file = join(folder, number ? `${stem}-${number}${ext}` : name);
-    if (!newFiles.has(file) && !lstatSync(file, { throwIfNoEntry: false })) return file;
-  }
+export function allowFolder(path: string) {
+  const folder = realPath(path);
+  exporting = { folder };
+  targets.clear();
+  return forEditor(folder);
 }
 
-export function unusedPath(path: string) {
-  const folder = dirname(realPath(path));
-  if (!saveFolders.has(folder)) throw new Error("Choose where to save these files first.");
-  const file = unusedIn(folder, basename(path));
-  newFiles.add(file);
-  return allowFile(file);
+export const recentFiles = () => settings().recentFiles.map(forEditor);
+
+export function keepRecentFiles(paths: string[]) {
+  const files = paths.flatMap((path) => known(path, isChosen) ?? []);
+  const before = settings().recentFiles;
+  const opened = files.filter((file, place) => place === 0 || !before.includes(file));
+  for (const file of opened.reverse()) app.addRecentDocument(file);
+  updateSettings({ recentFiles: files });
 }
 
-const readStamp = (file: string) => {
-  const { size, mtimeMs } = statSync(file);
-  return [size, Math.floor(mtimeMs)];
-};
-
-export function savedStamp(path: string) {
+export function readDocument(path: string, limit: number) {
+  const file = allowed(path);
+  const handle = openSync(file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
   try {
-    return stamps.get(realPath(path));
-  } catch {
-    return stamps.get(normalize(path));
+    const details = fstatSync(handle);
+    if (!details.isFile()) throw new Error("This is not a file that can be opened.");
+    if (details.size > limit) throw new Error("This file is too large.");
+    const bytes = readFileSync(handle);
+    chosen.add(file);
+    return bytes;
+  } finally {
+    closeSync(handle);
   }
 }
 
-export function isUnchanged(path: string, stamp: string | undefined) {
-  try {
-    const file = allowed(path);
-    if (readStamp(file).join() !== stamp) return false;
-    stamps.set(file, stamp);
-    return true;
-  } catch {
-    return false;
-  }
+function detailsOf(file: string) {
+  const { size, mtimeMs, birthtimeMs } = statSync(file);
+  return { size, modified: Math.floor(mtimeMs), created: Math.floor(birthtimeMs) };
 }
 
-function noteStamp(file: string) {
-  const stamp = readStamp(file).join();
-  stamps.set(file, stamp);
-  seen.set(file, stamp);
+export const statDocument = (path: string) => detailsOf(reachable(path));
+
+export async function expectedAt(path: string, was: Stamp | null, ask: (file: string, folder: string) => Promise<boolean>) {
+  const file = reachable(path);
+  const current = exporting;
+  if (was && isChosen(file)) return was;
+  if (targets.has(file) || !current || !isExport(file)) return targets.get(file);
+  const found = stampOf(file);
+  if (found) current.replaces ??= await ask(basename(path), basename(current.folder));
+  if (found && !current.replaces) throw new Error("The file that was already there was kept.");
+  return found;
 }
 
 function publish(temporary: string, file: string, isNew: boolean) {
-  if (isNew) {
-    if (lstatSync(file, { throwIfNoEntry: false }))
-      throw new Error(`${basename(file)} already exists there. Choose another name or folder.`);
-    copyFileSync(temporary, file, constants.COPYFILE_EXCL);
-    rmSync(temporary, { force: true });
-    return;
-  }
-  const known = seen.get(file);
-  if (known && lstatSync(file, { throwIfNoEntry: false }) && readStamp(file).join() !== known)
-    throw new Error("Another app changed this file while you were saving. Save again to choose what to keep.");
-  renameSync(temporary, file);
-}
-
-export function readDocument(path: string) {
-  const file = allowed(path);
-  noteStamp(file);
-  const bytes = readFileSync(file);
-  remember(file);
-  return bytes;
-}
-
-function store(file: string, bytes: Uint8Array, isNew: boolean) {
-  const previous = lstatSync(file, { throwIfNoEntry: false });
-  const temporary = join(dirname(file), `.${randomUUID()}.tmp`);
-  writeFileSync(temporary, "", { flag: "wx" });
+  if (!isNew) return renameSync(temporary, file);
   try {
-    writeFileSync(temporary, bytes, { flush: true });
+    try {
+      linkSync(temporary, file);
+    } catch {
+      const { atime, mtime } = statSync(temporary);
+      copyFileSync(temporary, file, constants.COPYFILE_EXCL);
+      utimesSync(file, atime, mtime);
+    }
+  } catch (error) {
+    throw (error as NodeJS.ErrnoException).code === "EEXIST" ? new Error(CHANGED) : error;
+  }
+  rmSync(temporary, { force: true });
+}
+
+export function writeDocument(path: string, bytes: Uint8Array, expected: Stamp | null | undefined) {
+  const file = reachable(path);
+  if (!isChosen(file)) mkdirSync(dirname(file), { recursive: true });
+  const previous = statSync(file, { throwIfNoEntry: false });
+  const temporary = join(dirname(file), `.${randomUUID()}.tmp`);
+  try {
+    writeFileSync(temporary, bytes, { flag: "wx", flush: true });
     if (previous) chmodSync(temporary, previous.mode);
-    publish(temporary, file, isNew);
+    const now = stampOf(file);
+    if (expected !== undefined && now && String(now) !== String(expected)) throw new Error(CHANGED);
+    const written = detailsOf(temporary);
+    publish(temporary, file, !now);
+    targets.delete(file);
+    return written;
   } catch (error) {
     rmSync(temporary, { force: true });
     throw error;
   }
-  noteStamp(file);
-}
-
-export function writeDocument(path: string, bytes: Uint8Array) {
-  const file = isAbsolute(path) ? allowed(path) : unusedIn(app.getPath("downloads"), basename(path));
-  const isNew = newFiles.delete(file);
-  store(file, bytes, isNew);
-  if (!isNew && isAbsolute(path)) remember(file);
-}
-
-export function writeNewDocument(path: string, bytes: Uint8Array) {
-  const file = realPath(path);
-  if (file === picked) return writeDocument(path, bytes);
-  if (!saveFolders.has(dirname(file))) throw new Error("Choose where to save these files first.");
-  store(file, bytes, true);
-  chosen.add(file);
-}
-
-export function stampOf(path: string) {
-  const file = allowed(path);
-  const stamp = readStamp(file);
-  seen.set(file, stamp.join());
-  return stamp;
 }

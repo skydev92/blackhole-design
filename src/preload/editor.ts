@@ -1,6 +1,6 @@
 import type { EditorServe } from "@shared/editor";
 import type { EditorStatus } from "@shared/shell";
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 
 let served = false;
 
@@ -9,21 +9,29 @@ contextBridge.exposeInMainWorld("editorHost", {
   publishArea: (state: object) => ipcRenderer.send("editor:area", state),
   publishState: (state: object) => ipcRenderer.send("editor:state", state),
   files: {
-    read: (path: string) => ipcRenderer.sendSync("files:read", path),
-    write: (path: string, bytes: Uint8Array) => ipcRenderer.sendSync("files:write", path, bytes),
-    writeNew: (path: string, bytes: Uint8Array) => ipcRenderer.sendSync("files:writeNew", path, bytes),
-    unused: (path: string) => ipcRenderer.sendSync("files:unused", path),
-    stamp: (path: string) => ipcRenderer.sendSync("files:stamp", path),
-    pickPaths: (extensions: string[]) => ipcRenderer.invoke("files:pick-paths", extensions),
-    pickContents: (extensions: string[], many: boolean) => ipcRenderer.invoke("files:pick-contents", extensions, many),
-    pickSave: (suggested: string) => ipcRenderer.invoke("files:pick-save", suggested),
+    read: (path: string, limit: number) => ipcRenderer.sendSync("files:read", path, limit),
+    write: (path: string, bytes: Uint8Array, was: [number, number] | null) => ipcRenderer.sendSync("files:write", path, bytes, was),
+    stat: (path: string) => ipcRenderer.sendSync("files:stat", path),
+    recents: () => ipcRenderer.sendSync("files:recents"),
+    keepRecents: (paths: string[]) => ipcRenderer.sendSync("files:keep-recents", paths),
+    reveal: (path: string) => ipcRenderer.sendSync("files:reveal", path),
+    pickOpen: (extensions: string[], many: boolean) => ipcRenderer.invoke("files:pick-open", extensions, many),
+    pickSave: (suggested: string, extensions: string[]) => ipcRenderer.invoke("files:pick-save", suggested, extensions),
+    mayRevert: (name: string) => ipcRenderer.sendSync("files:may-revert", name),
+    pickFolder: () => ipcRenderer.invoke("files:pick-folder"),
     listRecovery: () => ipcRenderer.sendSync("files:list-recovery"),
-    readRecovery: (key: string, path: string) => ipcRenderer.sendSync("files:read-recovery", key, path),
+    readRecovery: (key: string, part: string) => ipcRenderer.sendSync("files:read-recovery", key, part),
     keepRecovery: (key: string) => ipcRenderer.sendSync("files:keep-recovery", key),
-    storeRecovery: (key: string, path: string, piece: Uint8Array, start: number, last: boolean) =>
-      ipcRenderer.invoke("files:store-recovery", key, path, piece, start, last),
-    saveRecovery: (key: string, info: string, manifest: Uint8Array, paths: string[]) =>
-      ipcRenderer.invoke("files:save-recovery", key, info, manifest, paths),
+    failRecovery: (key: string) => ipcRenderer.sendSync("files:fail-recovery", key),
+    tellIncomplete: (key: string) => ipcRenderer.sendSync("files:tell-incomplete", key),
+    storeRecoveryNow: (key: string, hash: string, piece: Uint8Array, start: number, last: boolean) =>
+      ipcRenderer.sendSync("files:store-recovery-now", key, hash, piece, start, last),
+    saveRecoveryNow: (key: string, info: string, document: Uint8Array, hashes: string[]) =>
+      ipcRenderer.sendSync("files:save-recovery-now", key, info, document, hashes),
+    storeRecovery: (key: string, hash: string, piece: Uint8Array, start: number, last: boolean) =>
+      ipcRenderer.invoke("files:store-recovery", key, hash, piece, start, last),
+    saveRecovery: (key: string, info: string, document: Uint8Array, hashes: string[]) =>
+      ipcRenderer.invoke("files:save-recovery", key, info, document, hashes),
     discardRecovery: (key: string) => ipcRenderer.sendSync("files:discard-recovery", key),
   },
   serve: (answer: EditorServe) => {
@@ -54,6 +62,21 @@ function report() {
   last = key;
   ipcRenderer.send("editor:page-status", status);
 }
+
+window.addEventListener(
+  "drop",
+  (event) => {
+    const files = [...(event.dataTransfer?.files ?? [])];
+    if (!files.length || !files.every(({ name }) => /\.figcraft$/i.test(name))) return;
+    const paths = files.map((file) => webUtils.getPathForFile(file));
+    if (!paths.every(Boolean)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    ipcRenderer.send("files:drop", paths);
+    event.target?.dispatchEvent(new DragEvent("dragleave", { bubbles: true }));
+  },
+  { capture: true },
+);
 
 window.addEventListener("DOMContentLoaded", () => {
   if (document.documentElement.dataset.started === undefined) document.getElementById("figcraft_canvas")?.remove();

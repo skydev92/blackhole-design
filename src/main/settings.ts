@@ -6,7 +6,7 @@ import { app } from "electron";
 export type Settings = Preferences & {
   layout: Layout;
   window: { width: number; height: number; maximized: boolean };
-  knownFiles: string[];
+  recentFiles: string[];
 };
 
 const THEMES: Theme[] = ["system", "light", "dark"];
@@ -16,7 +16,7 @@ const defaults: Settings = {
   welcomed: false,
   layout: { chatWidth: CHAT_WIDTH.initial, chatOpen: true },
   window: { width: 1480, height: 940, maximized: false },
-  knownFiles: [],
+  recentFiles: [],
 };
 
 const file = () => join(app.getPath("userData"), "settings.json");
@@ -37,13 +37,13 @@ export function parsePreferences(value: unknown): Partial<Preferences> {
 function load(): Settings {
   try {
     const raw = JSON.parse(readFileSync(file(), "utf8"));
-    const knownFiles = Array.isArray(raw.knownFiles) ? raw.knownFiles.filter((path: unknown) => typeof path === "string") : [];
+    const recentFiles = Array.isArray(raw.recentFiles) ? raw.recentFiles.filter((path: unknown) => typeof path === "string") : [];
     return {
       ...defaults,
       ...parsePreferences(raw),
       layout: parseLayout(raw.layout),
       window: { ...defaults.window, ...raw.window },
-      knownFiles,
+      recentFiles,
     };
   } catch {
     return defaults;

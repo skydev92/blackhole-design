@@ -35,11 +35,15 @@ electronFuses:
 mac:
   category: public.app-category.graphics-design
   fileAssociations:
-    - ext: psd
-      name: Photoshop document
+    - ext: figcraft
+      name: Blackhole Design document
+      role: Editor
+      rank: Owner
+    - ext: fig
+      name: Design file
       role: Editor
       rank: Alternate
-    - ext: [png, jpg, jpeg, webp, tif, tiff, heic, gif, bmp]
+    - ext: [svg, png, jpg, jpeg, webp, gif]
       name: Image
       role: Editor
       rank: Alternate

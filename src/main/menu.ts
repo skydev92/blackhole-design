@@ -1,10 +1,21 @@
 import { app, Menu, type MenuItemConstructorOptions } from "electron";
 
-type Actions = { ask: () => void; toggleChat: () => void; switchPane: () => void; open: () => void; openSettings: () => void };
+type Actions = {
+  ask: () => void;
+  toggleChat: () => void;
+  switchPane: () => void;
+  run: (command: string, byKey: boolean) => void;
+  openSettings: () => void;
+};
 
-export function installMenu({ ask, toggleChat, switchPane, open, openSettings }: Actions) {
+export function installMenu({ ask, toggleChat, switchPane, run, openSettings }: Actions) {
   const mac = process.platform === "darwin";
   const settings: MenuItemConstructorOptions = { label: "Settings…", accelerator: "CmdOrCtrl+,", click: openSettings };
+  const command = (label: string, id: string, accelerator: string): MenuItemConstructorOptions => ({
+    label,
+    accelerator,
+    click: (_item, _window, { triggeredByAccelerator }) => run(id, triggeredByAccelerator ?? false),
+  });
   const appMenu: MenuItemConstructorOptions = {
     label: app.name,
     submenu: [
@@ -26,7 +37,12 @@ export function installMenu({ ask, toggleChat, switchPane, open, openSettings }:
     {
       label: "File",
       submenu: [
-        { label: "Open…", accelerator: "CmdOrCtrl+O", click: open },
+        command("New", "file.new", "CmdOrCtrl+N"),
+        command("Open…", "file.open", "CmdOrCtrl+O"),
+        { type: "separator" },
+        command("Save", "file.save", "CmdOrCtrl+S"),
+        command("Save As…", "file.saveAs", "CmdOrCtrl+Shift+S"),
+        { type: "separator" },
         ...(mac
           ? [{ role: "recentDocuments", submenu: [{ role: "clearRecentDocuments" }] } satisfies MenuItemConstructorOptions]
           : [settings, { type: "separator" } as const, { role: "quit" } as const]),

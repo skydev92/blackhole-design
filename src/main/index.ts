@@ -1,5 +1,6 @@
 import { statSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { type Area, documentInFront, type LayerId } from "@shared/editor";
 import type { Bounds, Layout, Preferences } from "@shared/shell";
 import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from "electron";
@@ -10,7 +11,7 @@ import { EditorBridge } from "./editor/bridge";
 import { engineDir } from "./editor/engine-files";
 import { EditorPane } from "./editor/pane";
 import { serveFiles } from "./files";
-import { clearRecovery, disownRecovery, hasRecovery, ownsRecovery } from "./files/recovery";
+import { clearRecovery, disownRecovery, hasRecovery } from "./files/recovery";
 import { installMenu } from "./menu";
 import { parseLayout, parsePreferences, settings, updateSettings } from "./settings";
 import { checkForUpdates } from "./updates";
@@ -23,6 +24,7 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 const ROOMY_WIDTH = 1600;
+const ANSWER_LIMIT = 3000;
 
 let window: BrowserWindow | undefined;
 let openFiles: (paths: string[]) => void = (paths) => waitingFiles.push(...paths);
@@ -65,7 +67,7 @@ function openWindow() {
     matchEditorTheme(bridge);
     const [width = 0] = win.getContentSize();
     if (width < ROOMY_WIDTH && settings().layout.chatOpen) void bridge.closeLayers().catch(() => undefined);
-    void files.openWaiting();
+    void files.ready(() => editor.start());
   });
   followTheme(win, bridge);
   const files = serveFiles(win, bridge, (contents) => editor.owns(contents));
@@ -113,7 +115,9 @@ function openWindow() {
     ask: () => focusChat("chat:ask"),
     toggleChat: () => send("chat:toggle"),
     switchPane: () => (win.webContents.isFocused() ? editor.focus() : focusChat("chat:focus")),
-    open: () => void files.choose(),
+    run: (command, byKey) => {
+      if (!(byKey && editor.focused)) void bridge.menu(command).catch(() => undefined);
+    },
     openSettings: () => {
       win.webContents.focus();
       send("settings:open");
@@ -124,30 +128,60 @@ function openWindow() {
   win.webContents.on("will-navigate", (event) => event.preventDefault());
   win.once("ready-to-show", () => win.show());
   let leaving = false;
+  let asking = false;
+  let listening = true;
   const mayLose = async (unsaved: string[]) => {
     const names = unsaved.length === 1 ? `“${unsaved[0]}” has` : `${unsaved.length} documents have`;
+    const [message, detail] = unsaved.length
+      ? [`${names} changes you have not saved.`, "They are lost if you close now."]
+      : ["The editor is busy and does not answer.", "Changes from the last few seconds are lost if you close now."];
     const { response } = await dialog.showMessageBox(win, {
       type: "warning",
-      message: `${names} changes you have not saved.`,
-      detail: "They are lost if you close now.",
+      message,
+      detail,
       buttons: ["Keep Editing", "Close Without Saving"],
       defaultId: 0,
       cancelId: 0,
     });
     return response === 1;
   };
+  const leave = async () => {
+    if (leaving) return;
+    leaving = true;
+    if (editor.status.kind === "ready") await clearRecovery().catch(() => undefined);
+    win.close();
+  };
+  const editorAsks = () => {
+    if (win.isMinimized()) win.restore();
+    win.focus();
+    editor.focus();
+    const asked = bridge.close(Date.now() + ANSWER_LIMIT).then(
+      () => true,
+      () => false,
+    );
+    return Promise.race([asked, delay(ANSWER_LIMIT, false)]);
+  };
+  bridge.on("state", ({ closed }) => {
+    if (closed && listening) void leave();
+  });
   win.on("close", async (event) => {
     if (leaving) return;
     const { width, height } = win.getNormalBounds();
     updateSettings({ window: { width, height, maximized: win.isMaximized() } });
-    const { unsaved } = bridge.state;
     const ready = editor.status.kind === "ready";
-    if (!unsaved.length && !(ready && ownsRecovery())) return;
+    if (!ready && !bridge.state.unsaved.length) return;
     event.preventDefault();
-    if (unsaved.length && !(await mayLose(unsaved))) return;
-    leaving = true;
-    if (ready) await clearRecovery().catch(() => undefined);
-    win.close();
+    if (asking) return;
+    listening = true;
+    if (ready && (await editorAsks())) return;
+    if (asking || leaving) return;
+    listening = false;
+    asking = true;
+    const lose = await mayLose(bridge.state.unsaved);
+    asking = false;
+    if (lose) return leave();
+    await bridge.stay().catch(() => undefined);
+    listening = true;
   });
   win.on("closed", () => {
     agents.dispose();

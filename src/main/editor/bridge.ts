@@ -16,7 +16,7 @@ import type {
 } from "@shared/editor";
 import { type IpcMainEvent, ipcMain, type WebContents } from "electron";
 
-const NO_DOCUMENT: EditorState = { document: null, unsaved: [], home: false, drawing: false, area: null };
+const NO_DOCUMENT: EditorState = { document: null, unsaved: [], closed: false, home: false, drawing: false, area: null };
 
 const at = (expected: EditorDocument | null | undefined) => (expected === undefined ? {} : { expected: expected?.position ?? null });
 
@@ -133,6 +133,22 @@ export class EditorBridge extends EventEmitter<{ state: [EditorState] }> {
 
   open(name: string, bytes: Uint8Array) {
     return this.run<{ repairs?: string[]; warnings?: string[] }>("file.open", { name }, bytes);
+  }
+
+  openFile(path: string) {
+    return this.call<null>("open", { path });
+  }
+
+  menu(command: string) {
+    return this.call<null>("menu", { command });
+  }
+
+  close(until: number) {
+    return this.call<null>("close", { until });
+  }
+
+  stay() {
+    return this.call<null>("stay", {});
   }
 
   private async call<T>(method: string, params: object, bytes?: Uint8Array) {

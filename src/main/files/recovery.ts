@@ -1,32 +1,34 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { mkdir, open, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import { promisify } from "node:util";
-import { zstdCompress } from "node:zlib";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdir, open, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { app } from "electron";
-import { isUnchanged, savedStamp } from "./disk";
-
-const root = () => join(app.getPath("userData"), "recovery");
+import { allowFile, isAllowed } from "./disk";
 
 const KEY = /^\d+-\d+$/;
+const HASH = /^[0-9a-f]{16,128}$/;
+const DOCUMENT = "document.figcraft";
+const INFO = "info.json";
+const IMAGES = "images";
+const REOPENING = "reopening";
+
+type Info = { name: string; file: string | null };
+export type Recovery = Info & { key: string };
+
+const root = () => join(app.getPath("userData"), "recovery");
 
 function folder(key: string) {
   if (!KEY.test(key)) throw new Error("That is not a recovery copy.");
   return join(root(), key);
 }
 
-const MANIFEST = "manifest.json";
-const INFO = "info.json";
-const compress = promisify(zstdCompress);
-
-const OBJECT = /^(tiles|blobs)\/[0-9a-f]{64}\.zst$/;
-
-function objectFile(key: string, path: string) {
-  if (!OBJECT.test(path)) throw new Error("That is not part of a recovery copy.");
-  return join(folder(key), path);
+function image(key: string, hash: string) {
+  if (!HASH.test(hash)) throw new Error("That is not part of a recovery copy.");
+  return join(folder(key), IMAGES, hash);
 }
 
 const current = new Set<string>();
+const reopening = new Set<string>();
+const arriving = new Map<string, Uint8Array[]>();
 let closing = false;
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -48,48 +50,70 @@ async function replace(file: string, data: string | Uint8Array) {
   await rename(temporary, file);
 }
 
-type Entry = { key: string; name: string; path: string | null; stamp?: string };
-
-function entries(): Entry[] {
+function copies(): Recovery[] {
   let keys: string[] = [];
   try {
-    keys = readdirSync(root());
+    keys = readdirSync(root()).filter((key) => KEY.test(key));
   } catch {}
   return keys.sort().flatMap((key) => {
     try {
-      return [{ key, ...JSON.parse(readFileSync(join(folder(key), INFO), "utf8")) }];
+      return [{ key, ...(JSON.parse(readFileSync(join(folder(key), INFO), "utf8")) as Info) }];
     } catch {
-      return [];
+      return existsSync(join(folder(key), DOCUMENT)) ? [{ key, name: "Untitled", file: null }] : [];
     }
   });
 }
 
-const isUnfinished = (key: string) =>
-  stat(join(folder(key), INFO)).then(
-    () => false,
-    (error: NodeJS.ErrnoException) => error.code === "ENOENT",
-  );
+const isHeld = ({ key }: Recovery) => existsSync(join(folder(key), REOPENING));
+
+export const hasRecovery = () => copies().length > 0;
+
+export const heldRecovery = () => copies().filter((copy) => isHeld(copy) && !reopening.has(copy.key));
+
+export const incompleteRecovery = (key: string) => copies().find((copy) => copy.key === key)?.name ?? "this design";
+
+export const releaseRecovery = (key: string) => rm(join(folder(key), REOPENING), { force: true });
 
 async function removeUnfinished() {
-  for (const key of await readdir(root()))
-    if (KEY.test(key) && !current.has(key) && (await isUnfinished(key))) await rm(folder(key), { recursive: true, force: true });
+  const known = new Set([...copies().map(({ key }) => key), ...current]);
+  const keys = (await readdir(root()).catch(() => [])).filter((key) => KEY.test(key) && !known.has(key));
+  for (const key of keys)
+    if (!existsSync(join(folder(key), INFO))) await rm(folder(key), { recursive: true, force: true }).catch(() => undefined);
 }
 
 export const listRecovery = () =>
   inOrder(async () => {
-    await removeUnfinished().catch(() => undefined);
-    return entries().map(({ key, name, path, stamp }) => ({ key, name, path: path && isUnchanged(path, stamp) ? path : null }));
+    await removeUnfinished();
+    const ready = copies().filter((copy) => !isHeld(copy));
+    for (const { file } of ready) {
+      const [path] = file?.split("\n") ?? [];
+      if (path) allowFile(path);
+    }
+    return ready;
   });
 
-export const readRecovery = (key: string, path: string) =>
-  readFileSync(path === MANIFEST ? join(folder(key), MANIFEST) : objectFile(key, path));
+export function readRecovery(key: string, part: string) {
+  if (part !== DOCUMENT) return readFileSync(image(key, part));
+  writeFileSync(join(folder(key), REOPENING), "");
+  for (const earlier of reopening) rmSync(join(folder(earlier), REOPENING), { force: true });
+  reopening.add(key);
+  return readFileSync(join(folder(key), DOCUMENT));
+}
 
-export const keepRecovery = (key: string) => void current.add(key);
+export async function trustReopened() {
+  for (const key of reopening) await releaseRecovery(key);
+}
 
-const arriving = new Map<string, Uint8Array[]>();
+export const failRecovery = (key: string) => void reopening.delete(key);
 
-export async function storeRecovery(key: string, path: string, piece: Uint8Array, start: number, last: boolean) {
-  const file = objectFile(key, path);
+export async function keepRecovery(key: string) {
+  current.add(key);
+  reopening.delete(key);
+  await releaseRecovery(key);
+}
+
+export async function storeRecovery(key: string, hash: string, piece: Uint8Array, start: number, last: boolean) {
+  const file = image(key, hash);
   current.add(key);
   const pieces = start ? [...(arriving.get(file) ?? []), piece] : [piece];
   arriving.set(file, pieces);
@@ -97,31 +121,27 @@ export async function storeRecovery(key: string, path: string, piece: Uint8Array
   arriving.delete(file);
   await inOrder(async () => {
     if (closing) return;
-    await mkdir(dirname(file), { recursive: true });
-    await replace(file, await compress(Buffer.concat(pieces)));
+    await mkdir(join(folder(key), IMAGES), { recursive: true });
+    await replace(file, Buffer.concat(pieces));
   });
 }
 
 async function removeUnused(directory: string, kept: Set<string>) {
-  for (const kind of await readdir(directory, { withFileTypes: true }))
-    for (const file of kind.isDirectory() ? await readdir(join(directory, kind.name)) : []) {
-      const path = `${kind.name}/${file}`;
-      if (OBJECT.test(path) && !kept.has(path)) await rm(join(directory, path), { force: true });
-    }
+  for (const name of await readdir(directory)) if (!kept.has(name)) await rm(join(directory, name), { force: true });
 }
 
-export function saveRecovery(key: string, info: string, manifest: Uint8Array, paths: string[]) {
+export function saveRecovery(key: string, info: string, document: Uint8Array, hashes: string[]) {
   const directory = folder(key);
-  const { name, path }: Entry = JSON.parse(info);
-  const details = JSON.stringify({ name, path, stamp: path ? savedStamp(path) : undefined });
-  const kept = new Set(paths);
+  const { name, file }: Info = JSON.parse(info);
+  const [path] = file?.split("\n") ?? [];
+  const details: Info = { name, file: path && isAllowed(path) ? file : null };
   current.add(key);
   return inOrder(async () => {
     if (closing) return;
-    await mkdir(directory, { recursive: true });
-    await replace(join(directory, MANIFEST), manifest);
-    await replace(join(directory, INFO), details);
-    await removeUnused(directory, kept).catch(() => undefined);
+    await mkdir(join(directory, IMAGES), { recursive: true });
+    await replace(join(directory, DOCUMENT), document);
+    await replace(join(directory, INFO), JSON.stringify(details));
+    await removeUnused(join(directory, IMAGES), new Set(hashes));
   });
 }
 
@@ -134,12 +154,9 @@ export function discardRecovery(key: string) {
   });
 }
 
-export const hasRecovery = () => entries().length > 0;
-
-export const ownsRecovery = () => current.size > 0;
-
 export function disownRecovery() {
   current.clear();
+  reopening.clear();
   arriving.clear();
 }
 
@@ -147,6 +164,7 @@ export function clearRecovery() {
   closing = true;
   return inOrder(async () => {
     for (const key of current) await rm(folder(key), { recursive: true, force: true });
+    for (const key of reopening) await releaseRecovery(key);
     current.clear();
   });
 }

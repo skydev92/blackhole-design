@@ -24,25 +24,30 @@
   ${endIf}
 !macroend
 
-!macro eachImageType ACTION
-  !insertmacro ${ACTION} psd
-  !insertmacro ${ACTION} png
-  !insertmacro ${ACTION} jpg
-  !insertmacro ${ACTION} jpeg
-  !insertmacro ${ACTION} webp
-  !insertmacro ${ACTION} tif
-  !insertmacro ${ACTION} tiff
-  !insertmacro ${ACTION} heic
-  !insertmacro ${ACTION} gif
-  !insertmacro ${ACTION} bmp
+!macro eachFileType ACTION
+  !insertmacro ${ACTION} figcraft Document
+  !insertmacro ${ACTION} fig Document
+  !insertmacro ${ACTION} svg Image
+  !insertmacro ${ACTION} png Image
+  !insertmacro ${ACTION} jpg Image
+  !insertmacro ${ACTION} jpeg Image
+  !insertmacro ${ACTION} webp Image
+  !insertmacro ${ACTION} gif Image
 !macroend
 
-!macro offerOpenWith EXT
-  WriteRegStr SHELL_CONTEXT "Software\Classes\.${EXT}\OpenWithProgids" "BlackholePhoto.Image" ""
+!macro offerOpenWith EXT KIND
+  WriteRegStr SHELL_CONTEXT "Software\Classes\.${EXT}\OpenWithProgids" "BlackholeDesign.${KIND}" ""
 !macroend
 
-!macro withdrawOpenWith EXT
-  DeleteRegValue SHELL_CONTEXT "Software\Classes\.${EXT}\OpenWithProgids" "BlackholePhoto.Image"
+!macro withdrawOpenWith EXT KIND
+  DeleteRegValue SHELL_CONTEXT "Software\Classes\.${EXT}\OpenWithProgids" "BlackholeDesign.${KIND}"
+!macroend
+
+!macro addKind KIND NAME
+  WriteRegStr SHELL_CONTEXT "Software\Classes\BlackholeDesign.${KIND}" "" "${NAME}"
+  WriteRegStr SHELL_CONTEXT "Software\Classes\BlackholeDesign.${KIND}\DefaultIcon" "" "$INSTDIR\${APP_EXECUTABLE_FILENAME},0"
+  WriteRegStr SHELL_CONTEXT "Software\Classes\BlackholeDesign.${KIND}\shell\open" "FriendlyAppName" "${PRODUCT_NAME}"
+  WriteRegStr SHELL_CONTEXT "Software\Classes\BlackholeDesign.${KIND}\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "%1"'
 !macroend
 
 !macro refreshFileTypes
@@ -50,16 +55,23 @@
 !macroend
 
 !macro customInstall
-  WriteRegStr SHELL_CONTEXT "Software\Classes\BlackholePhoto.Image" "" "Image"
-  WriteRegStr SHELL_CONTEXT "Software\Classes\BlackholePhoto.Image\DefaultIcon" "" "$INSTDIR\${APP_EXECUTABLE_FILENAME},0"
-  WriteRegStr SHELL_CONTEXT "Software\Classes\BlackholePhoto.Image\shell\open" "FriendlyAppName" "${PRODUCT_NAME}"
-  WriteRegStr SHELL_CONTEXT "Software\Classes\BlackholePhoto.Image\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "%1"'
-  !insertmacro eachImageType offerOpenWith
+  !insertmacro addKind Document "Blackhole Design document"
+  !insertmacro addKind Image "Image"
+  !insertmacro eachFileType offerOpenWith
+  ReadRegStr $R0 SHELL_CONTEXT "Software\Classes\.figcraft" ""
+  ${if} $R0 == ""
+    WriteRegStr SHELL_CONTEXT "Software\Classes\.figcraft" "" "BlackholeDesign.Document"
+  ${endIf}
   !insertmacro refreshFileTypes
 !macroend
 
 !macro customUnInstall
-  !insertmacro eachImageType withdrawOpenWith
-  DeleteRegKey SHELL_CONTEXT "Software\Classes\BlackholePhoto.Image"
+  !insertmacro eachFileType withdrawOpenWith
+  ReadRegStr $R0 SHELL_CONTEXT "Software\Classes\.figcraft" ""
+  ${if} $R0 == "BlackholeDesign.Document"
+    DeleteRegValue SHELL_CONTEXT "Software\Classes\.figcraft" ""
+  ${endIf}
+  DeleteRegKey SHELL_CONTEXT "Software\Classes\BlackholeDesign.Document"
+  DeleteRegKey SHELL_CONTEXT "Software\Classes\BlackholeDesign.Image"
   !insertmacro refreshFileTypes
 !macroend

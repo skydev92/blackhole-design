@@ -2,6 +2,7 @@ use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+use std::path::Path;
 use std::sync::{Arc, Weak};
 
 use base64::Engine as _;
@@ -15,7 +16,8 @@ use figcraft_engine::params::id_of;
 use figcraft_engine::{DocState, ToolId, all_commands};
 use figcraft_render::retained::pattern_sources_of;
 use figcraft_render::shadow::outline_caster;
-use figcraft_ui_egui::{FigApp, control};
+use figcraft_ui_egui::pending_open::PendingOpen;
+use figcraft_ui_egui::{FigApp, control, menus, windows};
 use serde_json::{Value, json};
 use wasm_bindgen::{JsCast as _, JsValue, closure::Closure};
 
@@ -107,6 +109,8 @@ thread_local! {
     static RUN: String = format!("{:x}", (js_sys::Math::random() * 2f64.powi(53)) as u64);
     static PEN: Cell<Option<u64>> = const { Cell::new(None) };
     static CONTENTS: RefCell<Contents> = RefCell::default();
+    static SHOWN: RefCell<Vec<Shown>> = const { RefCell::new(Vec::new()) };
+    static CLOSING: Cell<bool> = const { Cell::new(false) };
 }
 
 pub fn install(ctx: egui::Context) {
@@ -141,12 +145,37 @@ fn cancel_edits(params: &str) {
     }
 }
 
-pub fn drain(app: &mut FigApp, ctx: &egui::Context) {
-    while CALLS.with_borrow(|calls| calls.front().is_some_and(|call| !(edits(&call.method) && ctx.input(|input| input.pointer.any_down())))) {
-        let Some(call) = CALLS.with_borrow_mut(VecDeque::pop_front) else { return };
-        let result = serde_json::from_str(&call.params).map_err(|e| e.to_string()).and_then(|params| answer(app, ctx, &call.method, params, &call.bytes));
-        call.reply(result, &state(app, ctx).to_string());
+fn leave_field(ctx: &egui::Context) -> bool {
+    let field = ctx.memory(|memory| memory.focused()).filter(|_| ctx.text_edit_focused());
+    if let Some(field) = field {
+        ctx.memory_mut(|memory| memory.surrender_focus(field));
         ctx.request_repaint();
+    }
+    field.is_some()
+}
+
+fn front_is(method: &str) -> bool {
+    CALLS.with_borrow(|calls| calls.front().is_some_and(|call| call.method == method))
+}
+
+fn answer_next(app: &mut FigApp, ctx: &egui::Context) {
+    let Some(call) = CALLS.with_borrow_mut(VecDeque::pop_front) else { return };
+    let late = CLOSING.get() && (edits(&call.method) || matches!(&*call.method, "finishEdit" | "menu" | "open"));
+    let result = if late {
+        Err("the app is closing".to_owned())
+    } else {
+        serde_json::from_str(&call.params).map_err(|e| e.to_string()).and_then(|params| answer(app, ctx, &call.method, params, &call.bytes))
+    };
+    call.reply(result, &state(app, ctx).to_string());
+    ctx.request_repaint();
+}
+
+pub fn drain(app: &mut FigApp, ctx: &egui::Context) {
+    while CALLS.with_borrow(|calls| calls.front().is_some_and(|call| !matches!(&*call.method, "close" | "stay") && !(edits(&call.method) && ctx.input(|input| input.pointer.any_down())))) {
+        if front_is("menu") && leave_field(ctx) {
+            return;
+        }
+        answer_next(app, ctx);
     }
 }
 
@@ -155,7 +184,31 @@ fn follow_pen(app: &FigApp) {
     PEN.set(PEN.get().or_else(|| app.session.ds().ok().map(|ds| ds.uid)).filter(|_| drawing));
 }
 
-pub fn publish_state(app: &FigApp, ctx: &egui::Context) {
+type Shown = (u64, Arc<Document>, u64, bool);
+
+fn ask_again(app: &mut FigApp, ctx: &egui::Context) {
+    let shown = app.session.docs.iter().map(|ds| (ds.uid, ds.document_itself().clone(), ds.history_edits, ds.is_dirty())).collect();
+    let before: Vec<Shown> = SHOWN.replace(shown);
+    let known = |ds: &DocState| before.iter().any(|(uid, doc, edits, dirty)| *uid == ds.uid && *dirty && *edits == ds.history_edits && Arc::ptr_eq(doc, ds.document_itself()));
+    if app.ui.quit && !CLOSING.get() && app.session.docs.iter().any(|ds| ds.is_dirty() && !known(ds)) {
+        app.ui.quit = false;
+        windows::request_close(app, ctx);
+    }
+}
+
+pub fn hold_input(input: &mut egui::RawInput) {
+    if CLOSING.get() {
+        input.events.clear();
+        input.dropped_files.clear();
+    }
+}
+
+pub fn publish_state(app: &mut FigApp, ctx: &egui::Context) {
+    ask_again(app, ctx);
+    if front_is("stay") || front_is("close") && !leave_field(ctx) {
+        answer_next(app, ctx);
+    }
+    CLOSING.set(app.ui.quit);
     follow_pen(app);
     let state = state(app, ctx).to_string();
     let changed = LAST_STATE.with_borrow_mut(|last| {
@@ -318,6 +371,28 @@ fn answer(app: &mut FigApp, ctx: &egui::Context, method: &str, mut params: Value
         "inspect" => {
             params["depth"] = params["depth"].as_u64().unwrap_or(MAX_DEPTH).min(MAX_DEPTH).into();
             control::handle(app, ctx, if params["id"].is_null() { "document.inspect" } else { "node.get" }, &params).map(text)
+        }
+        "open" => {
+            let path = params["path"].as_str().ok_or("`path` must be text")?;
+            let label = Path::new(path).file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+            app.ui.pending_opens.push(PendingOpen { label, params: json!({"path": path}), command: "file.open", target: None, read: None, opened: None });
+            Ok(JsValue::NULL)
+        }
+        "menu" => {
+            menus::invoke(app, params["command"].as_str().unwrap_or_default());
+            Ok(JsValue::NULL)
+        }
+        "close" => {
+            if params["until"].as_f64().is_some_and(|until| js_sys::Date::now() > until) {
+                return Err("the question came too late".to_owned());
+            }
+            windows::request_close(app, ctx);
+            Ok(JsValue::NULL)
+        }
+        "stay" => {
+            app.ui.quit = false;
+            app.ui.confirm_close = false;
+            Ok(JsValue::NULL)
         }
         "closeLayers" => {
             app.ui.close_left_panel();
@@ -928,7 +1003,7 @@ fn state(app: &FigApp, ctx: &egui::Context) -> Value {
     CONTENTS.with_borrow_mut(|contents| contents.current.retain(|uid, _| docs.iter().any(|ds| ds.uid == *uid)));
     let unsaved = docs.iter().filter(|ds| ds.is_dirty()).map(|ds| ds.document_itself().name.as_str()).collect::<Vec<_>>();
     let Ok(ds) = app.session.ds() else {
-        return json!({"document": null, "unsaved": unsaved, "home": away(app), "covered": true});
+        return json!({"document": null, "unsaved": unsaved, "closed": app.ui.quit, "home": away(app), "covered": true});
     };
     let doc = ds.document_itself();
     let points = f64::from(ctx.zoom_factor());
@@ -946,6 +1021,7 @@ fn state(app: &FigApp, ctx: &egui::Context) -> Value {
         "working": working(app, ctx, ds),
         "typing": ctx.text_edit_focused(),
         "unsaved": unsaved,
+        "closed": app.ui.quit,
         "home": away(app) || ds.preview.is_some(),
         "view": {
             "x": ds.view.cx,

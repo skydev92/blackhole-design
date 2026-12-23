@@ -64,6 +64,10 @@ export class EditorPane {
     this.view?.setBounds(bounds);
   }
 
+  get focused() {
+    return this.view?.webContents.isFocused() ?? false;
+  }
+
   focus() {
     this.view?.webContents.focus();
   }

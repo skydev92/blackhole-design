@@ -26,6 +26,7 @@ export type EditorDocument = {
 export type EditorState = {
   document: EditorDocument | null;
   unsaved: string[];
+  closed: boolean;
   home: boolean;
   drawing: boolean;
   area: Area | null;
