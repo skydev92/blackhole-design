@@ -16,13 +16,15 @@ export class Questions {
     const id = randomUUID();
     return new Promise<boolean>((resolve) => {
       if (signal.aborted) return resolve(false);
+      const refuse = () => settle(false);
       const settle = (allowed: boolean) => {
+        signal.removeEventListener("abort", refuse);
         this.open = this.open.filter((known) => known.id !== id);
         this.onChange();
         resolve(allowed);
       };
       this.open.push({ ...question, id, settle, isSettled });
-      signal.addEventListener("abort", () => settle(false), { once: true });
+      signal.addEventListener("abort", refuse);
       this.onChange();
     });
   }

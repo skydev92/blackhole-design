@@ -18,7 +18,7 @@ import { changes, INSTRUCTIONS, outsideTools } from "./tools";
 type Call = { session: string; folder: string; end?: boolean; tools?: unknown; wait?: number; name?: unknown; arguments?: unknown };
 
 const LOOK_AGAIN = 50;
-const LONGEST_WAIT = 50_000;
+const LONGEST_WAIT = 45_000;
 const MOST_RESULTS = 5;
 const UPDATED = "Blackhole Design was updated since this chat started. Ask the person to start a new chat, so that you get the new tools.";
 const OPENING = "Blackhole Design is still opening, or it asks the person about recovered work. Call the tool again in a moment.";
@@ -56,9 +56,9 @@ export function serveOutside(
     work: [...sessions.values()].flatMap((session) => session.work ?? []),
     results,
   });
-  const onChange = () => publish(state());
+  const onChange = () => window.isDestroyed() || publish(state());
   const questions = new Questions(() => {
-    window.flashFrame(questions.list.length > 0 && !window.isFocused());
+    if (!window.isDestroyed()) window.flashFrame(questions.list.length > 0 && !window.isFocused());
     onChange();
   });
   const around = {
@@ -101,8 +101,8 @@ export function serveOutside(
     const { grant } = session;
     try {
       await session.allow(signal);
-      if (call.name === "app_status") return await callTool(outsideTools(bridge, grant), call);
-      return await session.use(changes(call.name), signal, (turn) => callTool(outsideTools(bridge, grant, turn), call));
+      if (call.name === "app_status") return await callTool(outsideTools(bridge, grant), call).finally(() => session.saw());
+      return await session.use(changes(call.name), signal, (turn) => callTool(outsideTools(bridge, grant, turn, signal), call));
     } catch (error) {
       return failed((error as Error).message);
     }

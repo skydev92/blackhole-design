@@ -1,7 +1,7 @@
 import type { Area, EditorDocument, ImagePlace, LayerId } from "@shared/editor";
 import type { EditorBridge } from "../editor/bridge";
 import { type CommandPolicy, isAllowed, searchCommands, whyRefused } from "./commands";
-import { type EditTurn, layerKey } from "./edit-turn";
+import { checkCall, type EditTurn, layerKey } from "./edit-turn";
 import type { Tool, ToolContent } from "./server";
 
 const MAX_RESULT_CHARS = 16_000;
@@ -50,7 +50,7 @@ function readSteps(commands: unknown, allowed: CommandPolicy) {
   });
 }
 
-export function editorTools(bridge: EditorBridge, current: EditTurn | undefined, allowed = isAllowed): Tool[] {
+export function editorTools(bridge: EditorBridge, current: EditTurn | undefined, allowed = isAllowed, call?: AbortSignal): Tool[] {
   const refreshes = current?.refreshes ?? 0;
   const turn = () => {
     if (!current) throw new Error("No reply is in progress.");
@@ -146,7 +146,7 @@ export function editorTools(bridge: EditorBridge, current: EditTurn | undefined,
         const reply = turn();
         const change = async (expected: EditorDocument) =>
           bridge.change(expected, "command.batch", { label: "Edit from the chat", commands: readSteps(commands, allowed) }, reply.turnId);
-        return text(await reply.change(refreshes, change));
+        return text(await reply.change(refreshes, change, call));
       },
     },
     {
@@ -182,12 +182,13 @@ export function editorTools(bridge: EditorBridge, current: EditTurn | undefined,
           const [spot, place] = into();
           const replaces = reply.checkPlacement(spot);
           const bytes = await reply.image(String(image));
+          checkCall(call);
           const placed = await bridge.placeImage(expected, bytes, { ...place, replaces }, reply.turnId);
           if (placed.error === undefined && placed.result && placed.document)
             reply.placed(String(image), expected.revision, placed.document, spot, placed.result);
           return placed;
         };
-        return text(await reply.change(refreshes, place));
+        return text(await reply.change(refreshes, place, call));
       },
     },
   ];

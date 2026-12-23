@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { documentInFront } from "@shared/editor";
 import type { EditorBridge } from "../../editor/bridge";
 import { isAllowed } from "../commands";
@@ -50,16 +51,16 @@ const placeTool = (tool: Tool, grant: Grant | undefined, turn: EditTurn | undefi
   description: PLACE,
   run: async (input) => {
     if (!grant || !turn) throw new Error("No chat is connected.");
-    const image = String(input.image ?? "");
-    turn.addImage(image, await readPicture(grant, image));
+    const image = randomUUID();
+    turn.addImage(image, await readPicture(grant, String(input.image ?? "")));
     return tool.run({ ...input, image }).finally(() => turn.dropImage(image));
   },
 });
 
 export const changes = (name: unknown) => !READING.includes(String(name));
 
-export function outsideTools(bridge: EditorBridge, grant?: Grant, turn?: EditTurn): Tool[] {
-  const editor = editorTools(bridge, turn, (id) => isAllowed(id) && !READS_FILES.includes(id));
+export function outsideTools(bridge: EditorBridge, grant?: Grant, turn?: EditTurn, call?: AbortSignal): Tool[] {
+  const editor = editorTools(bridge, turn, (id) => isAllowed(id) && !READS_FILES.includes(id), call);
   const tools = editor.map((tool) => (tool.name === "editor_place_image" ? placeTool(tool, grant, turn) : tool));
   return [statusTool(bridge, grant), ...tools].map((tool) => ({
     ...tool,

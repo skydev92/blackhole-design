@@ -118,9 +118,13 @@ export class OutsideSession implements Worker {
     } finally {
       this.running -= 1;
       this.lastCall = Date.now();
-      if (this.changes >= MOST_CHANGES && !this.running) this.finish();
-      else if (this.state === "working") this.quiet = setTimeout(() => this.running || this.finish(), JOB_ENDS_AFTER);
+      if (!this.running && this.changes >= MOST_CHANGES) this.finish();
+      else if (!this.running && this.state === "working") this.quiet = setTimeout(() => this.finish(), JOB_ENDS_AFTER);
     }
+  }
+
+  saw() {
+    if (!this.turn && this.seen === undefined) this.seen = documentInFront(this.around.bridge.state);
   }
 
   yields() {

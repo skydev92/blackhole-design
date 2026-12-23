@@ -13,6 +13,7 @@ import {
 import type { EditorBridge } from "../editor/bridge";
 
 const ENDED = "This reply has ended.";
+const GIVEN_UP = "The chat app gave up on this call, so nothing was changed.";
 const LEFT_OUT = "The person left the design out of this message. If you need it, ask them to add it again above the message box.";
 const MAX_CALLS = 15;
 const ENOUGH = `You have used all ${MAX_CALLS} editor steps for this reply. Stop now, and tell the person what is done and what is left.`;
@@ -50,9 +51,13 @@ const changedSince = (document: EditorDocument | null | undefined) =>
     `The person changed the design or the selection while you were working. ${document ? `The design is now at revision ${document.revision}. ` : ""}Call editor_context without a layer, then continue from there.`,
   );
 
+export function checkCall(call: AbortSignal | undefined) {
+  if (call?.aborted) throw new Error(GIVEN_UP);
+}
+
 export class EditTurn {
   private readonly changes = new Map<string, Changes>();
-  private readonly placements = new Map<string, Placement>();
+  private readonly placedIn = new Map<string, Map<string, Placement>>();
   private outdated = false;
   private closed = false;
   private calls = 0;
@@ -73,6 +78,13 @@ export class EditTurn {
     private readonly permission?: Permission,
   ) {
     this.subject = seen;
+  }
+
+  private get placements() {
+    const design = this.seen?.key ?? "";
+    const placements = this.placedIn.get(design) ?? new Map<string, Placement>();
+    this.placedIn.set(design, placements);
+    return placements;
   }
 
   get lastSeen() {
@@ -155,7 +167,9 @@ export class EditTurn {
   placedImages() {
     return this.enqueue(async () => {
       const images = new Set<string>();
-      for (const { image, layer, hash, document: key } of new Set(this.placements.values())) {
+      for (const { image, layer, hash, document: key } of new Set(
+        [...this.placedIn.values()].flatMap((placements) => [...placements.values()]),
+      )) {
         const { result, document } = await this.bridge
           .inspect({ id: layer, depth: 0 })
           .catch(() => ({ result: undefined, document: null }));
@@ -191,9 +205,10 @@ export class EditTurn {
     throw new Error("The marked area is on another page. Ask the person to go back to it, or to mark an area here.");
   }
 
-  change<T>(refreshes: number, work: (expected: EditorDocument) => Promise<EditorReply<T>>) {
+  change<T>(refreshes: number, work: (expected: EditorDocument) => Promise<EditorReply<T>>, call?: AbortSignal) {
     return this.enqueue(async () => {
       this.count();
+      checkCall(call);
       this.checkCurrent();
       if (refreshes !== this.refreshes) throw changedSince(this.seen);
       const before = this.seen;
