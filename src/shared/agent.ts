@@ -36,3 +36,9 @@ export type AgentApi = {
   probe(agent: AgentId): Promise<AgentState>;
   connect(agent: AgentId, step: SetupStep): Promise<void>;
 };
+
+export type ChatAppsApi = {
+  list(): Promise<AgentId[]>;
+  add(agent: AgentId): Promise<void>;
+  remove(agent: AgentId): Promise<void>;
+};

@@ -1,4 +1,4 @@
-import type { AgentApi } from "@shared/agent";
+import type { AgentApi, ChatAppsApi } from "@shared/agent";
 import type { ChatApi } from "@shared/chat";
 import type { EditorApi } from "@shared/editor";
 import type { ShellApi } from "@shared/shell";
@@ -54,6 +54,12 @@ const chat: ChatApi = {
   onEvent: (listener) => subscribe("chat:event", listener),
 };
 
+const chatApps: ChatAppsApi = {
+  list: () => ipcRenderer.invoke("outside:list"),
+  add: (agent) => ipcRenderer.invoke("outside:add", agent),
+  remove: (agent) => ipcRenderer.invoke("outside:remove", agent),
+};
+
 const editor: EditorApi = {
   getState: () => ipcRenderer.invoke("editor:get-state"),
   onState: (listener) => subscribe("editor:state-changed", listener),
@@ -68,3 +74,4 @@ contextBridge.exposeInMainWorld("editor", editor);
 contextBridge.exposeInMainWorld("shell", api);
 contextBridge.exposeInMainWorld("agents", agents);
 contextBridge.exposeInMainWorld("chat", chat);
+contextBridge.exposeInMainWorld("chatApps", chatApps);

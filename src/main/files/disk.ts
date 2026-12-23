@@ -31,7 +31,7 @@ let exporting: { folder: string; replaces?: boolean } | undefined;
 
 const forEditor = (path: string) => (process.platform === "win32" ? path.replaceAll("\\", "/") : path);
 
-function realPath(path: string): string {
+export function realPath(path: string): string {
   const file = normalize(path);
   try {
     return realpathSync.native(file);
@@ -41,7 +41,7 @@ function realPath(path: string): string {
   }
 }
 
-function isInside(folder: string, file: string) {
+export function isInside(folder: string, file: string) {
   const path = relative(folder, file);
   return path !== "" && path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path);
 }
@@ -50,7 +50,7 @@ export const isLink = (file: string) => lstatSync(file, { throwIfNoEntry: false 
 
 const hasLink = (folder: string, file: string): boolean => isInside(folder, file) && (isLink(file) || hasLink(folder, dirname(file)));
 
-const isNetworkPath = (file: string) => process.platform === "win32" && file.startsWith("\\\\");
+export const isNetworkPath = (file: string) => process.platform === "win32" && file.startsWith("\\\\");
 
 const isChosen = (file: string) => chosen.has(file) || settings().recentFiles.includes(file);
 

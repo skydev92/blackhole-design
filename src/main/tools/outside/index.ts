@@ -1,0 +1,149 @@
+import { createHash } from "node:crypto";
+import { rmSync } from "node:fs";
+import type { IncomingMessage, Server, ServerResponse } from "node:http";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { AGENT_IDS, type AgentId } from "@shared/agent";
+import { app, type BrowserWindow, dialog, ipcMain } from "electron";
+import type { EditorBridge } from "../../editor/bridge";
+import { callTool, carries, listen, newToken, readJson, reply } from "../server";
+import { chatApps, outsideDir, saveChatApps, workFolder, writePrivate } from "./access";
+import { install } from "./install";
+import { type Ask, Grant, INSTRUCTIONS, OutsideSession, outsideTools } from "./session";
+
+type Call = { session: string; folder: string; end?: boolean; tools?: unknown; wait?: number; name?: unknown; arguments?: unknown };
+
+const LOOK_AGAIN = 50;
+const LONGEST_WAIT = 50_000;
+const UPDATED = "Blackhole Design was updated since this chat started. Ask the person to start a new chat, so that you get the new tools.";
+const OPENING = "Blackhole Design is still opening, or it asks the person about recovered work. Call the tool again in a moment.";
+
+const failed = (text: string) => ({ isError: true, content: [{ type: "text", text }] });
+
+function readCall(value: unknown): Call {
+  const call = value as Partial<Call> | null;
+  if (typeof call?.session !== "string" || typeof call.folder !== "string") throw new Error("This is not a call.");
+  return call as Call;
+}
+
+export function serveOutside(window: BrowserWindow, bridge: EditorBridge, isReady: () => boolean) {
+  const definitions = outsideTools(bridge).map(({ run: _run, ...definition }) => definition);
+  const digest = createHash("sha256")
+    .update(JSON.stringify([INSTRUCTIONS, definitions]))
+    .digest("hex");
+  const connection = join(outsideDir(), "connection.json");
+  const sessions = new Map<string, OutsideSession>();
+  const grants = new Map<string, Grant>();
+  const tokens = new Map<AgentId, string>();
+  let entry: { server: Server; port: number } | undefined;
+  let questions: Promise<unknown> = Promise.resolve();
+
+  const ask: Ask = ({ message, detail }, signal) => {
+    const answer = questions.then(async () => {
+      if (signal.aborted) return false;
+      if (!window.isFocused()) window.flashFrame(true);
+      const buttons = ["Allow", "Don’t Allow"];
+      const { response } = await dialog.showMessageBox(window, {
+        type: "question",
+        message,
+        detail,
+        buttons,
+        defaultId: 1,
+        cancelId: 1,
+        signal,
+      });
+      return response === 0;
+    });
+    questions = answer.catch(() => undefined);
+    return answer;
+  };
+
+  const sessionOf = (agent: AgentId, { session: id, folder: given }: Call) => {
+    const key = `${agent} ${id}`;
+    const known = sessions.get(key);
+    if (known) return known;
+    const folder = workFolder(given);
+    const place = `${agent} ${folder ?? ""}`;
+    const grant = grants.get(place) ?? new Grant(agent, folder);
+    grants.set(place, grant);
+    const session = new OutsideSession(grant, bridge, ask);
+    sessions.set(key, session);
+    return session;
+  };
+
+  const leave = (key: string) => {
+    sessions.get(key)?.end();
+    sessions.delete(key);
+  };
+
+  const run = async (agent: AgentId, call: Call, closed: AbortSignal) => {
+    if (call.tools !== digest) return failed(UPDATED);
+    const signal = AbortSignal.any([closed, AbortSignal.timeout(Math.min(Number(call.wait) || 0, LONGEST_WAIT))]);
+    while (!isReady()) {
+      if (signal.aborted) return failed(OPENING);
+      await delay(LOOK_AGAIN);
+    }
+    const session = sessionOf(agent, call);
+    try {
+      await session.permit(signal);
+      const turn = call.name === "app_status" ? undefined : await session.permitDesign(signal);
+      return await callTool(outsideTools(bridge, session, turn), call);
+    } catch (error) {
+      return failed((error as Error).message);
+    }
+  };
+
+  const handle = async (request: IncomingMessage, response: ServerResponse) => {
+    const [agent, token] = [...tokens].find(([, token]) => carries(request, token)) ?? [];
+    if (!agent) return reply(response, 401);
+    if (request.method !== "POST") return reply(response, 405);
+    const closed = new AbortController();
+    response.on("close", () => closed.abort());
+    try {
+      const call = readCall(await readJson(request));
+      if (call.end) leave(`${agent} ${call.session}`);
+      const result = call.end ? {} : await run(agent, call, closed.signal);
+      if (tokens.get(agent) !== token) return reply(response, 401);
+      reply(response, 200, result);
+    } catch {
+      reply(response, 400);
+    }
+  };
+
+  const close = () => {
+    rmSync(connection, { force: true });
+    entry?.server.close();
+    entry?.server.closeAllConnections();
+    entry = undefined;
+    tokens.clear();
+    for (const key of sessions.keys()) leave(key);
+  };
+
+  const follow = async () => {
+    const known = AGENT_IDS.filter((id) => chatApps()[id]);
+    for (const id of AGENT_IDS.filter((id) => !known.includes(id))) {
+      tokens.delete(id);
+      for (const [key, session] of sessions) if (session.grant.agent === id) leave(key);
+      for (const [place, grant] of grants) if (grant.agent === id) grants.delete(place);
+    }
+    if (!known.length) return close();
+    install({ digest, instructions: INSTRUCTIONS, tools: definitions });
+    entry ??= await listen(handle);
+    for (const id of known) if (!tokens.has(id)) tokens.set(id, newToken());
+    writePrivate(connection, { port: entry.port, tokens: Object.fromEntries(tokens) });
+  };
+
+  let following = follow().catch((error: Error) => console.error("Other chat apps cannot connect.", error));
+  const change = (apps: ReturnType<typeof chatApps>) => {
+    saveChatApps(apps);
+    following = following.then(follow);
+    return following;
+  };
+  ipcMain.handle("outside:list", () => AGENT_IDS.filter((id) => chatApps()[id]));
+  ipcMain.handle("outside:add", (_event, id: AgentId) => change({ ...chatApps(), [id]: chatApps()[id] ?? { folders: [] } }));
+  ipcMain.handle("outside:remove", (_event, id: AgentId) => {
+    const { [id]: _removed, ...others } = chatApps();
+    return change(others);
+  });
+  app.on("will-quit", close);
+}

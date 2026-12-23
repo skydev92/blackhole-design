@@ -3,6 +3,8 @@ out/
 release/
 engine/dist/
 engine/.work/
+helper/dist/
+helper/target/
 .DS_Store
 *.log
 electron-builder.env

@@ -403,6 +403,10 @@ fn answer(app: &mut FigApp, ctx: &egui::Context, method: &str, mut params: Value
             Ok(text(list.collect()))
         }
         "cancelEdits" => Ok(JsValue::NULL),
+        "documents" => {
+            let list = app.session.docs.iter().map(|ds| json!({"key": key(ds), "name": ds.document_itself().name, "path": ds.path, "dirty": ds.is_dirty(), "blank": blank(ds)}));
+            Ok(text(list.collect()))
+        }
         "hold" => hold(app, &params).map(|()| JsValue::NULL),
         "compare" => compare(app, &params).map(text),
         "original" => original(app, ctx, &params).map(text),
@@ -642,6 +646,11 @@ fn painted_bounds(doc: &Document, layers: &[NodeId]) -> Option<Rect> {
 
 fn key(ds: &DocState) -> String {
     RUN.with(|run| format!("{run}-{}", ds.uid))
+}
+
+fn blank(ds: &DocState) -> bool {
+    let doc = ds.document_itself();
+    ds.path.is_none() && !ds.is_dirty() && doc.pages.iter().filter_map(|page| doc.node(*page)).all(|page| page.children.is_empty())
 }
 
 fn content(ds: &DocState) -> u64 {
@@ -1038,6 +1047,7 @@ fn state(app: &FigApp, ctx: &egui::Context) -> Value {
             "name": doc.name,
             "path": ds.path,
             "dirty": ds.is_dirty(),
+            "blank": blank(ds),
             "revision": content(ds),
             "undoable": ds.history.undo.iter().chain(&ds.history.redo).filter_map(|step| CONTENTS.with_borrow(|contents| contents.find(&step.doc))).collect::<Vec<_>>(),
             "page": {"id": ds.page, "name": doc.node(ds.page).map(|page| page.name.as_str())},

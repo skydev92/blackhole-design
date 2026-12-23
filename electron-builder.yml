@@ -10,6 +10,8 @@ files:
   - "!node_modules/**"
   - "!out/**/licenses.md"
 extraResources:
+  - from: helper/dist/${os}-${arch}
+    to: helper
   - from: engine/dist
     to: engine
   - from: node_modules/electron/dist
@@ -17,6 +19,8 @@ extraResources:
     filter:
       - LICENSE
       - LICENSES.chromium.html
+  - from: helper/dist/licenses
+    to: engine/licenses/helper
   - from: out/main/licenses.md
     to: engine/licenses/app/main.md
   - from: out/renderer/licenses.md

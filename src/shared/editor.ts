@@ -14,6 +14,7 @@ export type EditorDocument = {
   name: string;
   path: string | null;
   dirty: boolean;
+  blank: boolean;
   revision: number;
   undoable: number[];
   page: { id: LayerId; name: string };
@@ -22,6 +23,8 @@ export type EditorDocument = {
   selectedIds: LayerId[];
   selectedArea: Area | null;
 };
+
+export type OpenDocument = Pick<EditorDocument, "key" | "name" | "path" | "dirty" | "blank">;
 
 export type EditorState = {
   document: EditorDocument | null;

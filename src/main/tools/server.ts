@@ -9,6 +9,7 @@ export type Tool = {
   name: string;
   description: string;
   inputSchema: object;
+  annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; openWorldHint: boolean };
   run(input: Record<string, unknown>): Promise<ToolContent[]>;
 };
 
@@ -21,7 +22,7 @@ export const TOKEN_VARIABLE = "EDITOR_TOKEN";
 const PROTOCOL = "2025-06-18";
 const MAX_REQUEST_BYTES = 1024 * 1024;
 
-async function readRequest(request: IncomingMessage): Promise<Request> {
+export async function readJson(request: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of request) {
@@ -32,8 +33,27 @@ async function readRequest(request: IncomingMessage): Promise<Request> {
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
-function reply(response: ServerResponse, status: number, body?: object) {
-  response.writeHead(status, body && { "content-type": "application/json" }).end(body && JSON.stringify(body));
+export function reply(response: ServerResponse, status: number, body?: object) {
+  const json = Buffer.from(body ? JSON.stringify(body) : "");
+  response.writeHead(status, { "content-type": "application/json", "content-length": json.length }).end(json);
+}
+
+export const newToken = () => randomBytes(32).toString("hex");
+
+export function carries(request: IncomingMessage, token: string) {
+  const expected = Buffer.from(`Bearer ${token}`);
+  const given = Buffer.from(request.headers.authorization ?? "");
+  return !request.headers.origin && given.length === expected.length && timingSafeEqual(given, expected);
+}
+
+export async function listen(handle: (request: IncomingMessage, response: ServerResponse) => void) {
+  const server = createServer(handle);
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  server.unref();
+  return { server, port: (server.address() as AddressInfo).port };
 }
 
 const inexact = (value: unknown): boolean =>
@@ -41,7 +61,7 @@ const inexact = (value: unknown): boolean =>
     ? Math.abs(value) > Number.MAX_SAFE_INTEGER
     : typeof value === "object" && value !== null && Object.values(value).some(inexact);
 
-async function callTool(tools: Tool[], params: Record<string, unknown>) {
+export async function callTool(tools: Tool[], params: { name?: unknown; arguments?: unknown }) {
   const tool = tools.find(({ name }) => name === params.name);
   if (!tool) return { isError: true, content: [{ type: "text", text: "There is no such tool." }] };
   try {
@@ -66,19 +86,13 @@ async function answer(tools: Tool[], { method, params = {} }: Request) {
 }
 
 export async function startToolServer(toolsFor: (path: string) => Tool[]): Promise<ToolEndpoint> {
-  const token = randomBytes(32).toString("hex");
-  const expected = Buffer.from(`Bearer ${token}`);
-  const allowed = (request: IncomingMessage) => {
-    const given = Buffer.from(request.headers.authorization ?? "");
-    return !request.headers.origin && given.length === expected.length && timingSafeEqual(given, expected);
-  };
-
-  const server = createServer(async (request, response) => {
-    if (!allowed(request)) return reply(response, 401);
+  const token = newToken();
+  const { port } = await listen(async (request, response) => {
+    if (!carries(request, token)) return reply(response, 401);
     if (request.method !== "POST") return reply(response, 405);
     const tools = toolsFor(request.url ?? "/");
     try {
-      const message = await readRequest(request);
+      const message = (await readJson(request)) as Request;
       if (message.id === undefined) return reply(response, 202);
       const result = await answer(tools, message);
       const outcome = result ? { result } : { error: { code: -32601, message: "Method not found" } };
@@ -87,10 +101,5 @@ export async function startToolServer(toolsFor: (path: string) => Tool[]): Promi
       reply(response, 400);
     }
   });
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolve);
-  });
-  server.unref();
-  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, token };
+  return { url: `http://127.0.0.1:${port}/`, token };
 }

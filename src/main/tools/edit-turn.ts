@@ -17,6 +17,7 @@ const LEFT_OUT = "The person left the design out of this message. If you need it
 const MAX_CALLS = 15;
 const ENOUGH = `You have used all ${MAX_CALLS} editor steps for this reply. Stop now, and tell the person what is done and what is left.`;
 const LOOKED = "You have already looked at this picture and nothing changed since. Correct it once if it is wrong, or finish your reply.";
+const OTHER_DESIGN = "The person switched to another design just now. Call the tool again, so that they can allow it.";
 const PICTURE_SIDE = 1024;
 const MARGIN = 24;
 
@@ -67,6 +68,7 @@ export class EditTurn {
     private seen: EditorDocument | null,
     private readonly leftOut: boolean,
     private readonly savePicture: (png: Uint8Array) => Promise<string>,
+    private readonly mayUse?: (document: EditorDocument) => boolean,
   ) {
     this.subject = seen;
   }
@@ -75,7 +77,8 @@ export class EditTurn {
     return this.enqueue(async () => {
       this.count();
       const { result, error, document = null } = await this.bridge.inspect<T>(params);
-      if (document && this.subject && document.key !== this.subject.key)
+      if (document && this.mayUse?.(document) === false) throw new Error(OTHER_DESIGN);
+      if (!this.mayUse && document && this.subject && document.key !== this.subject.key)
         throw new Error(
           `The person switched to another design. This reply is about ${this.subject.name}. Stop, and ask the person to go back to it.`,
         );
@@ -248,7 +251,7 @@ export class EditTurn {
 
   private count() {
     this.checkOpen();
-    if (++this.calls > MAX_CALLS) throw new Error(ENOUGH);
+    if (++this.calls > MAX_CALLS && !this.mayUse) throw new Error(ENOUGH);
     if (this.leftOut) throw new Error(LEFT_OUT);
   }
 

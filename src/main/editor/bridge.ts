@@ -12,6 +12,7 @@ import type {
   ImageRequest,
   LayerId,
   LayerRef,
+  OpenDocument,
   PlacedImage,
 } from "@shared/editor";
 import { type IpcMainEvent, ipcMain, type WebContents } from "electron";
@@ -149,6 +150,10 @@ export class EditorBridge extends EventEmitter<{ state: [EditorState] }> {
 
   stay() {
     return this.call<null>("stay", {});
+  }
+
+  documents() {
+    return this.call<OpenDocument[]>("documents", {});
   }
 
   private async call<T>(method: string, params: object, bytes?: Uint8Array) {

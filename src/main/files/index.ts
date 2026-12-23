@@ -144,6 +144,7 @@ export function serveFiles(window: BrowserWindow, bridge: EditorBridge, isEditor
     if (isEditor(event.sender)) open(paths);
   });
 
+  let settled = false;
   const deferred = new Set<string>();
   const askAboutHeld = async () => {
     let again = false;
@@ -167,13 +168,19 @@ export function serveFiles(window: BrowserWindow, bridge: EditorBridge, isEditor
 
   return {
     open,
+    settled: () => settled,
     async ready(restart: () => void) {
+      settled = false;
       if (asking) return;
       asking = true;
       const again = await askAboutHeld().finally(() => {
         asking = false;
       });
-      if (!again) return openWaiting();
+      if (!again) {
+        await openWaiting();
+        settled = true;
+        return;
+      }
       await trustReopened();
       restart();
     },

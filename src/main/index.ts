@@ -14,6 +14,8 @@ import { serveFiles } from "./files";
 import { clearRecovery, disownRecovery, hasRecovery } from "./files/recovery";
 import { installMenu } from "./menu";
 import { parseLayout, parsePreferences, settings, updateSettings } from "./settings";
+import { serveOutside } from "./tools/outside";
+import { BACKGROUND } from "./tools/outside/install";
 import { checkForUpdates } from "./updates";
 
 app.setName("Blackhole Design");
@@ -73,6 +75,7 @@ function openWindow() {
   const files = serveFiles(win, bridge, (contents) => editor.owns(contents));
   openFiles = files.open;
   files.open(waitingFiles);
+  serveOutside(win, bridge, () => bridge.running && files.settled());
   const agents = serveChat(win, bridge, (turnId, event) => send("chat:event", turnId, event));
 
   ipcMain.on("shell:version", (event) => {
@@ -126,7 +129,7 @@ function openWindow() {
 
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (event) => event.preventDefault());
-  win.once("ready-to-show", () => win.show());
+  win.once("ready-to-show", () => (process.argv.includes(BACKGROUND) ? win.showInactive() : win.show()));
   let leaving = false;
   let asking = false;
   let listening = true;
@@ -200,6 +203,7 @@ if (app.requestSingleInstanceLock()) {
   });
   app.on("second-instance", (_event, args, folder) => {
     openFiles(filesIn(args, folder));
+    if (args.includes(BACKGROUND)) return;
     if (window?.isMinimized()) window.restore();
     window?.focus();
   });
