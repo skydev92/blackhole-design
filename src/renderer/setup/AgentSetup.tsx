@@ -8,8 +8,8 @@ import { chat, useChat } from "../chat/state";
 import { ActionButton } from "../ui/ActionButton";
 
 const ABILITIES: Record<AgentId, string> = {
-  codex: "Edits your photo and creates new images",
-  claude: "Edits your photo with the editor's tools",
+  codex: "Edits your design and creates new images",
+  claude: "Edits your design with the editor's tools",
 };
 
 const NEXT: Partial<Record<AgentState["kind"], { step: SetupStep; label: string; after: string }>> = {

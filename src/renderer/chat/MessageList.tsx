@@ -194,8 +194,10 @@ export function MessageList() {
   if (empty)
     return (
       <div className="flex min-h-0 flex-1 flex-col justify-end px-5 pb-6">
-        <h2 className="text-balance font-semibold text-lg leading-snug">What should we change?</h2>
-        <p className="mt-1.5 text-pretty text-secondary">Ask for an edit, attach a photo to work from, or describe an image to create.</p>
+        <h2 className="text-balance font-semibold text-lg leading-snug">What should we design?</h2>
+        <p className="mt-1.5 text-pretty text-secondary">
+          Describe a screen, select a layer and ask for a change, or attach an image to work from.
+        </p>
       </div>
     );
 

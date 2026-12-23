@@ -16,7 +16,7 @@ export function Welcome({ onDone }: { onDone: () => void }) {
       </div>
       <AgentList />
       <p className="text-pretty text-secondary text-xs">
-        When you send a message, your agent also gets a picture of what you selected. It can change the open document, but it cannot read or
+        When you send a message, your agent also gets a picture of what you selected. It can change the open design, but it cannot read or
         save your files. You can undo each reply.
       </p>
       <button

@@ -262,6 +262,10 @@ fn answer(app: &mut FigApp, ctx: &egui::Context, method: &str, mut params: Value
             params["depth"] = params["depth"].as_u64().unwrap_or(MAX_DEPTH).min(MAX_DEPTH).into();
             control::handle(app, ctx, if params["id"].is_null() { "document.inspect" } else { "node.get" }, &params).map(text)
         }
+        "closeLayers" => {
+            app.ui.close_left_panel();
+            Ok(JsValue::NULL)
+        }
         "commands" => {
             let list = all_commands().iter().map(|c| json!({"id": c.id, "label": c.label, "params": c.params, "menu": c.menu(), "edits": c.history}));
             Ok(text(list.collect()))

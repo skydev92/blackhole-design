@@ -10,10 +10,10 @@ const ICONS = {
 };
 
 const LABELS: Record<string, string> = {
-  editor_run: "Edit the document",
+  editor_run: "Edit the design",
   create_image: "Create an image",
-  editor_context: "Read the document",
-  editor_look: "Look at the picture",
+  editor_context: "Read the design",
+  editor_look: "Look at the design",
   editor_find_commands: "Find the right tool",
   editor_place_image: "Place an image",
 };

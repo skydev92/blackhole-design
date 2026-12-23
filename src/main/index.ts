@@ -22,6 +22,8 @@ protocol.registerSchemesAsPrivileged([
   { scheme: "figcraft", privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true } },
 ]);
 
+const ROOMY_WIDTH = 1600;
+
 let window: BrowserWindow | undefined;
 let openFiles: (paths: string[]) => void = (paths) => waitingFiles.push(...paths);
 const waitingFiles: string[] = [];
@@ -61,6 +63,8 @@ function openWindow() {
     if (status.kind === "loading") disownRecovery();
     if (status.kind !== "ready") return;
     matchEditorTheme(bridge);
+    const [width = 0] = win.getContentSize();
+    if (width < ROOMY_WIDTH && settings().layout.chatOpen) void bridge.closeLayers().catch(() => undefined);
     void files.openWaiting();
   });
   followTheme(win, bridge);

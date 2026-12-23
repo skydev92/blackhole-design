@@ -1,7 +1,7 @@
 import { assetUrl, type MessageContext } from "@shared/chat";
 import { documentInFront, type EditorDocument, type Subject, subjectOf } from "@shared/editor";
 import clsx from "clsx";
-import { Plus, X } from "lucide-react";
+import { File, Plus, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useEditor } from "../editor-state";
 import { chat, useChat } from "./state";
@@ -30,7 +30,13 @@ function useThumbnail(document: EditorDocument) {
 function Chip({ label, detail, picture }: Pick<Subject, "label" | "detail"> & { picture: string | undefined }) {
   return (
     <>
-      {picture ? <img src={picture} alt="" className="size-6 shrink-0 rounded-[5px] object-cover" /> : <span className="size-6 shrink-0" />}
+      {picture ? (
+        <img src={picture} alt="" className="size-6 shrink-0 rounded-[5px] object-cover" />
+      ) : (
+        <span className="grid size-6 shrink-0 place-items-center text-tertiary">
+          <File size={14} strokeWidth={1.75} />
+        </span>
+      )}
       <span className="truncate font-medium" title={label}>
         {label}
       </span>

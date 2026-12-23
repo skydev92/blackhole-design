@@ -60,6 +60,10 @@ export class EditorBridge extends EventEmitter<{ state: [EditorState] }> {
     return this.send("show", { document: documentKey, page, layers, identity });
   }
 
+  closeLayers() {
+    return this.call<null>("closeLayers", {});
+  }
+
   goTo(document: string, from: number, to: number) {
     return this.call<null>("goTo", { document, from, to });
   }
