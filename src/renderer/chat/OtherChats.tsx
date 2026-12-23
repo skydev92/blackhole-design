@@ -9,6 +9,8 @@ import { AGENT_DOT, AGENT_NAMES } from "./names";
 
 const nameOf = (folder: string) => folder.split(/[\\/]/).findLast(Boolean);
 
+const list = (names: string[], kind: string) => (names.length > 2 ? `${names.length} ${kind}` : names.join(" and "));
+
 function Question({ id, message, detail }: OutsideQuestion) {
   return (
     <li role="alert" className="flex flex-col gap-2.5 rounded-xl bg-waiting-subtle px-3.5 py-3">
@@ -53,18 +55,23 @@ function Work({ id, agent, folder, stopped }: OutsideWork) {
   );
 }
 
-function Result({ id, agent, edit }: OutsideResult) {
+function Result({ id, agent, ...result }: OutsideResult) {
+  const names = "did" in result ? result.names : [];
+  const what =
+    "did" in result
+      ? ` ${result.did} ${list(names, result.did === "saved" ? "files" : "designs")}`
+      : ` changed ${result.edit.documentName}`;
   return (
     <li className="flex flex-col gap-1.5">
       <div className="flex items-center gap-2.5 pl-1">
         <span className={clsx("size-2 shrink-0 rounded-full", AGENT_DOT[agent])} />
-        <p className="min-w-0 flex-1 truncate">
+        <p className="min-w-0 flex-1 truncate" title={names.join("\n") || undefined}>
           <span className="font-medium">{AGENT_NAMES[agent]}</span>
-          <span className="text-secondary"> changed {edit.documentName}</span>
+          <span className="text-secondary">{what}</span>
         </p>
         <IconButton label="Close this result" icon={X} onClick={() => window.chatApps.dismiss(id)} />
       </div>
-      <EditCard edit={edit} pictures={OUTSIDE_PICTURES} />
+      {"edit" in result && <EditCard edit={result.edit} pictures={OUTSIDE_PICTURES} />}
     </li>
   );
 }

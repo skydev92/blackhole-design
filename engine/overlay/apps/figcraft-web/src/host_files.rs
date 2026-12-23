@@ -12,15 +12,32 @@ const REST_MS: i32 = 8;
 
 pub fn install() {
     figcraft_engine::file_access::install_host(HostFiles {
-        read: |path, max| Ok(Uint8Array::new(&call("read", &[text(path), (max as f64).into()])?).to_vec()),
+        read: |path, max| bytes_of(call("read", &[text(path), (max as f64).into(), job()])?),
+        library: |path, max| bytes_of(call("readLibrary", &[text(path), (max as f64).into(), job()])?),
+        now: || SystemTime::UNIX_EPOCH + Duration::from_millis(js_sys::Date::now() as u64),
         write: |path, bytes, was| {
             let was = was.map(|(len, modified)| list_of([len as f64, millis(modified)])).unwrap_or(JsValue::NULL);
-            call("write", &[text(path), Uint8Array::from(bytes).into(), was]).map(|written| stat_of(&written))
+            call("write", &[text(path), Uint8Array::from(bytes).into(), was, job()]).map(|written| stat_of(&written))
         },
         stat: |path| {
-            call("stat", &[text(path)]).map(|stat| stat_of(&stat))
+            call("stat", &[text(path), job()]).map(|stat| stat_of(&stat))
         },
     });
+}
+
+pub fn during<T>(job: JsValue, work: impl FnOnce() -> T) -> T {
+    let before = JOB.replace(job);
+    let done = work();
+    JOB.set(before);
+    done
+}
+
+fn job() -> JsValue {
+    JOB.with_borrow(JsValue::clone)
+}
+
+fn bytes_of(reply: JsValue) -> std::io::Result<Vec<u8>> {
+    Ok(Uint8Array::new(&reply).to_vec())
 }
 
 fn stat_of(stat: &JsValue) -> HostStat {
@@ -30,6 +47,7 @@ fn stat_of(stat: &JsValue) -> HostStat {
 }
 
 thread_local! {
+    static JOB: RefCell<JsValue> = const { RefCell::new(JsValue::UNDEFINED) };
     static RECENTS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 

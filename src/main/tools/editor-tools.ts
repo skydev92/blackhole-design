@@ -1,6 +1,6 @@
 import type { Area, EditorDocument, ImagePlace, LayerId } from "@shared/editor";
 import type { EditorBridge } from "../editor/bridge";
-import { type CommandPolicy, isAllowed, searchCommands, whyRefused } from "./commands";
+import { CHAT_COMMANDS, type CommandPolicy, searchCommands, whyRefused } from "./commands";
 import { checkCall, type EditTurn, layerKey } from "./edit-turn";
 import type { Tool, ToolContent } from "./server";
 
@@ -20,7 +20,7 @@ const AREA_SCHEMA = {
 const shorten = (text: string) =>
   text.length > MAX_RESULT_CHARS ? `${text.slice(0, MAX_RESULT_CHARS)}… (shortened, ask for one layer to see more)` : text;
 
-const text = (value: unknown): ToolContent[] => [
+export const text = (value: unknown): ToolContent[] => [
   { type: "text", text: shorten(typeof value === "string" ? value : JSON.stringify(value)) },
 ];
 
@@ -34,9 +34,9 @@ function readArea(value: unknown): Area | undefined {
 
 const STEP_FIELDS = ["command", "params", "as"];
 
-function readSteps(commands: unknown, allowed: CommandPolicy) {
+function readSteps(commands: unknown, policy: CommandPolicy) {
   if (!Array.isArray(commands) || !commands.length) throw new Error("`commands` needs at least one command.");
-  return commands.map((step: { command?: unknown; params?: unknown; as?: unknown } | null) => {
+  const steps = commands.map((step: { command?: unknown; params?: unknown; as?: unknown } | null) => {
     if (typeof step?.command !== "string") throw new Error("Each item in `commands` needs a `command` id.");
     const { command, params = {}, as } = step;
     const unknown = Object.keys(step).find((field) => !STEP_FIELDS.includes(field));
@@ -44,13 +44,20 @@ function readSteps(commands: unknown, allowed: CommandPolicy) {
     if (typeof params !== "object" || params === null || Array.isArray(params))
       throw new Error(`The params of ${command} need to be an object.`);
     if ("$ref" in params || "$step" in params) throw new Error(`Use {"$ref": "name"} inside the params of ${command}, in place of an id.`);
-    const refusal = whyRefused(command, params, allowed);
+    const refusal = whyRefused(command, params, policy);
     if (refusal) throw new Error(refusal);
     return { command, params, ...(as !== undefined && { as: String(as) }) };
   });
+  return policy.prepare?.(steps) ?? steps;
 }
 
-export function editorTools(bridge: EditorBridge, current: EditTurn | undefined, allowed = isAllowed, call?: AbortSignal): Tool[] {
+export type CallOptions = { policy: CommandPolicy; signal?: AbortSignal | undefined; job?: string | undefined };
+
+export function editorTools(
+  bridge: EditorBridge,
+  current: EditTurn | undefined,
+  { policy, signal, job }: CallOptions = { policy: CHAT_COMMANDS },
+): Tool[] {
   const refreshes = current?.refreshes ?? 0;
   const turn = () => {
     if (!current) throw new Error("No reply is in progress.");
@@ -65,7 +72,7 @@ export function editorTools(bridge: EditorBridge, current: EditTurn | undefined,
       inputSchema: { type: "object", properties: { layer: LAYER_ID } },
       run: async ({ layer }) => {
         const params = layer === undefined ? { outline: true, depth: OUTLINE_DEPTH } : { id: layer, depth: DETAIL_DEPTH };
-        const { result, document, unexpected } = await turn().context(params, layer === undefined, call);
+        const { result, document, unexpected } = await turn().context(params, layer === undefined, signal);
         if (!document) return text("No design is open. Ask the person to open or create one.");
         const { name, page, revision, selected } = document;
         if (layer !== undefined) return text({ page, revision, selected, layer: result });
@@ -111,7 +118,7 @@ export function editorTools(bridge: EditorBridge, current: EditTurn | undefined,
       inputSchema: { type: "object", properties: { search: { type: "string" } }, required: ["search"] },
       run: ({ search }) =>
         turn().look(async (expected) => {
-          const found = searchCommands(await bridge.commands(expected), String(search ?? ""), allowed);
+          const found = searchCommands(await bridge.commands(expected), String(search ?? ""), policy);
           return text(found.length ? found : "No command matches. Try other words.");
         }),
     },
@@ -144,9 +151,11 @@ export function editorTools(bridge: EditorBridge, current: EditTurn | undefined,
       },
       run: async ({ commands }) => {
         const reply = turn();
-        const change = async (expected: EditorDocument) =>
-          bridge.change(expected, "command.batch", { label: "Edit from the chat", commands: readSteps(commands, allowed) }, reply.turnId);
-        return text(await reply.change(refreshes, change, call));
+        const change = async (expected: EditorDocument) => {
+          const batch = { label: "Edit from the chat", commands: readSteps(commands, policy) };
+          return bridge.change(expected, "command.batch", batch, reply.turnId, job);
+        };
+        return text(await reply.change(refreshes, change, signal));
       },
     },
     {
@@ -182,13 +191,13 @@ export function editorTools(bridge: EditorBridge, current: EditTurn | undefined,
           const [spot, place] = into();
           const replaces = reply.checkPlacement(spot);
           const bytes = await reply.image(String(image));
-          checkCall(call);
+          checkCall(signal);
           const placed = await bridge.placeImage(expected, bytes, { ...place, replaces }, reply.turnId);
           if (placed.error === undefined && placed.result && placed.document)
             reply.placed(String(image), expected.revision, placed.document, spot, placed.result);
           return placed;
         };
-        return text(await reply.change(refreshes, place, call));
+        return text(await reply.change(refreshes, place, signal));
       },
     },
   ];

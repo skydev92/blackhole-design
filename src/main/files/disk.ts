@@ -20,16 +20,17 @@ import {
 import { basename, dirname, isAbsolute, join, normalize, relative, sep } from "node:path";
 import { app } from "electron";
 import { settings, updateSettings } from "../settings";
+import { jobFiles, type Stamp } from "./jobs";
 
 const CHANGED = "Another app changed this file while it was being saved, so it was not replaced. Use Save As to keep your version.";
 
-type Stamp = [size: number, modified: number];
+const MOST_LIBRARIES = 200;
 
 const chosen = new Set<string>();
 const targets = new Map<string, Stamp | null>();
 let exporting: { folder: string; replaces?: boolean } | undefined;
 
-const forEditor = (path: string) => (process.platform === "win32" ? path.replaceAll("\\", "/") : path);
+export const forEditor = (path: string) => (process.platform === "win32" ? path.replaceAll("\\", "/") : path);
 
 export function realPath(path: string): string {
   const file = normalize(path);
@@ -54,9 +55,13 @@ export const isNetworkPath = (file: string) => process.platform === "win32" && /
 
 const isChosen = (file: string) => chosen.has(file) || settings().recentFiles.includes(file);
 
+const isLibrary = (file: string) => settings().libraries.includes(file);
+
 const isExport = (file: string) => exporting !== undefined && isInside(exporting.folder, file);
 
-function stampOf(file: string): Stamp | null {
+export const isSame = (one: Stamp | null | undefined, other: Stamp | null | undefined) => String(one) === String(other);
+
+export function stampOf(file: string): Stamp | null {
   const details = statSync(file, { throwIfNoEntry: false });
   return details ? [details.size, Math.floor(details.mtimeMs)] : null;
 }
@@ -113,8 +118,16 @@ export function keepRecentFiles(paths: string[]) {
   updateSettings({ recentFiles: files });
 }
 
-export function readDocument(path: string, limit: number) {
-  const file = allowed(path);
+export const readDocument = (path: string, limit: number, job?: string) => readBytes(jobFiles(job)?.reads(path) ?? allowed(path), limit);
+
+export function readLibrary(path: string, limit: number, job?: string) {
+  const file = jobFiles(job)?.reads(path) ?? granted(known(path, (file) => isChosen(file) || isLibrary(file)));
+  const bytes = readBytes(file, limit);
+  if (!isLibrary(file)) updateSettings({ libraries: [file, ...settings().libraries].slice(0, MOST_LIBRARIES) });
+  return bytes;
+}
+
+function readBytes(file: string, limit: number) {
   const handle = openSync(file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
   try {
     const details = fstatSync(handle);
@@ -133,7 +146,8 @@ function detailsOf(file: string) {
   return { size, modified: Math.floor(mtimeMs), created: Math.floor(birthtimeMs) };
 }
 
-export const statDocument = (path: string) => detailsOf(reachable(path));
+export const statDocument = (path: string, job?: string) =>
+  detailsOf(jobFiles(job)?.finds(path) ?? known(path, isLibrary) ?? reachable(path));
 
 export async function expectedAt(path: string, was: Stamp | null, ask: (file: string, folder: string) => Promise<boolean>) {
   const file = reachable(path);
@@ -164,14 +178,29 @@ function publish(temporary: string, file: string, isNew: boolean) {
 
 export function writeDocument(path: string, bytes: Uint8Array, expected: Stamp | null | undefined) {
   const file = reachable(path);
-  if (!isChosen(file)) mkdirSync(dirname(file), { recursive: true });
+  return replaceFile(file, bytes, expected, !isChosen(file));
+}
+
+export function writeForJob(path: string, bytes: Uint8Array, job: string) {
+  const files = jobFiles(job);
+  if (!files) throw new Error("This step has ended.");
+  const { file, expected } = files.writes(path, bytes);
+  if (expected && !stampOf(file)) throw new Error(CHANGED);
+  const written = replaceFile(file, bytes, expected, true, true);
+  chosen.add(file);
+  files.wrote(file);
+  return written;
+}
+
+function replaceFile(file: string, bytes: Uint8Array, expected: Stamp | null | undefined, inNewFolders: boolean, isExact = false) {
+  if (inNewFolders) mkdirSync(dirname(file), { recursive: true });
   const previous = statSync(file, { throwIfNoEntry: false });
   const temporary = join(dirname(file), `.${randomUUID()}.tmp`);
   try {
     writeFileSync(temporary, bytes, { flag: "wx", flush: true });
     if (previous) chmodSync(temporary, previous.mode);
     const now = stampOf(file);
-    if (expected !== undefined && now && String(now) !== String(expected)) throw new Error(CHANGED);
+    if (expected !== undefined && (now || isExact) && !isSame(now, expected)) throw new Error(CHANGED);
     const written = detailsOf(temporary);
     publish(temporary, file, !now);
     targets.delete(file);

@@ -76,7 +76,27 @@ function prepareSource() {
   readGit(["-C", source, "checkout", "--quiet", "--no-overwrite-ignore", "--detach", patched]);
 }
 
+function commandsIn(code) {
+  const constant = (name) => code.match(new RegExp(`const ${name}: &(?:'static )?str = "([^"]+)"`))?.[1];
+  return [...code.matchAll(/\bspec!\(\s*(?:"([^"]+)"|([A-Z_]+)\b)/g)].map(([, id, name]) => id ?? constant(name) ?? name);
+}
+
+function checkCommands() {
+  const { tools, closed, ...groups } = JSON.parse(
+    readFileSync(join(here, "..", "src", "main", "tools", "outside", "commands.json"), "utf8"),
+  );
+  const grouped = [groups, tools, closed].flatMap((group) => Object.values(group).flat());
+  const twice = grouped.filter((id, place) => grouped.indexOf(id) !== place);
+  const engine = join(source, "crates", "engine", "src");
+  const files = readdirSync(engine, { recursive: true }).filter((name) => name.endsWith(".rs") && !/tests?\.rs$/.test(name));
+  const commands = files.flatMap((name) => commandsIn(readFileSync(join(engine, name), "utf8")));
+  const missing = commands.filter((id) => !grouped.includes(id));
+  if (missing.length || twice.length)
+    throw new Error(`Put each command into one group of src/main/tools/outside/commands.json. No group: ${missing}. Two groups: ${twice}.`);
+}
+
 prepareSource();
+checkCommands();
 
 const bindgen = join(tools, "bin", process.platform === "win32" ? "wasm-bindgen.exe" : "wasm-bindgen");
 if (!existsSync(bindgen)) {

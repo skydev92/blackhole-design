@@ -1,17 +1,20 @@
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
-import { join, relative } from "node:path";
+import { basename, join, relative } from "node:path";
 import type { AgentId } from "@shared/agent";
 import type { AgentEdit } from "@shared/chat";
 import { documentInFront, type EditorDocument, type OpenDocument } from "@shared/editor";
-import { OUTSIDE_PICTURES, type OutsideWork } from "@shared/outside";
+import { type Did, OUTSIDE_PICTURES, type OutsideWork } from "@shared/outside";
 import { saveFile } from "../../chat/store";
 import type { EditorBridge } from "../../editor/bridge";
 import { isInside } from "../../files/disk";
+import type { Stamp } from "../../files/jobs";
 import type { Desk, Worker } from "../desk";
 import { EditTurn, isSamePlace } from "../edit-turn";
 import { chatApps, isWithin, rememberFolder } from "./access";
+import { type Agree, CallFiles } from "./files";
 import type { Questions } from "./questions";
+import { OwnSteps } from "./steps";
 
 export const AGENT_NAMES: Record<AgentId, string> = { claude: "Claude Code", codex: "Codex" };
 
@@ -66,25 +69,52 @@ const orWaiting = <T>(work: Promise<T>, signal: AbortSignal) =>
     work.then(resolve, reject);
   });
 
+type Question = { message: string; detail: string };
+
+export type Needs = { changes: boolean; usesFront: boolean; endsJob: boolean; informs: boolean };
+
+export type OutsideCall = {
+  name: string;
+  grant: Grant;
+  steps: OwnSteps;
+  reviews: Map<string, string>;
+  turn: EditTurn;
+  files: CallFiles;
+  signal: AbortSignal;
+  note(did: Did, name: string): void;
+  permit(designs: OpenDocument[]): Promise<void>;
+  agree: Agree;
+};
+
+export type Done = { edits: AgentEdit[]; notes: { did: Did; names: string[] }[] };
+
 export type Surroundings = {
   bridge: EditorBridge;
   desk: Desk;
   questions: Questions;
   onChange(): void;
-  onResult(agent: AgentId, edits: AgentEdit[]): void;
+  onResult(agent: AgentId, done: Done): void;
+  onRenamed(design: string, before: number, after: Pick<EditorDocument, "name" | "revision">): void;
 };
 
 export class OutsideSession implements Worker {
   readonly id = randomUUID();
   readonly name: string;
   private open = new AbortController();
-  private asking: Promise<void> | undefined;
+  private readonly asking = new Map<string, Promise<void>>();
   private readonly refused = new Set<string>();
+  private readonly agreed = new Set<string>();
+  private readonly notes = new Map<Did, Set<string>>();
+  private readonly made = new Map<string, Stamp>();
+  private readonly steps = new OwnSteps();
+  private readonly reviews = new Map<string, string>();
+  private readonly left = new Map<string, EditorDocument>();
   private turn: EditTurn | undefined;
   private seen: EditorDocument | null | undefined;
   private state: "idle" | "working" | "stopped" = "idle";
   private hidden = false;
   private hasRead = false;
+  private ending = false;
   private running = 0;
   private readings = 0;
   private changes = 0;
@@ -104,6 +134,11 @@ export class OutsideSession implements Worker {
     return { id: this.id, agent: this.grant.agent, folder: this.grant.folder ?? null, stopped: this.state === "stopped" };
   }
 
+  private get asker() {
+    const { folder } = this.grant;
+    return folder === undefined ? this.name : `${this.name} from ${short(folder)}`;
+  }
+
   private get place() {
     return JSON.stringify([documentInFront(this.around.bridge.state)?.position, this.readings + (this.turn?.refreshes ?? 0)]);
   }
@@ -114,30 +149,62 @@ export class OutsideSession implements Worker {
       this.around.onChange();
       throw new Error(STOPPED);
     }
-    if (!this.grant.isGiven) await this.request("", signal);
+    if (this.grant.isGiven) return;
+    const design = documentInFront(this.around.bridge.state);
+    const { folder } = this.grant;
+    const files = folder === undefined ? "" : ` and the design files in ${short(folder)}`;
+    const detail = design
+      ? `It can then read and change the open design “${design.name}”${files}.`
+      : `No design is open now. It can then read and change designs that you allow${files}.`;
+    const question = { message: `${this.name} wants to use Blackhole Design.`, detail };
+    await this.ask("", question, signal, () => this.grant.give(design?.blank ? undefined : design?.key));
   }
 
   async use<T extends { isError?: boolean }>(
-    kind: "reads" | "changes" | "neither",
+    { changes, usesFront, endsJob, informs }: Needs,
     signal: AbortSignal,
-    run: (turn: EditTurn) => Promise<T>,
+    run: (call: OutsideCall) => Promise<T>,
   ) {
-    const changes = kind === "changes";
-    if (changes && !this.hasRead && this.state !== "stopped") throw new Error(UNREAD);
+    if (changes && usesFront && !this.hasRead && this.state !== "stopped" && documentInFront(this.around.bridge.state))
+      throw new Error(UNREAD);
     const { place } = this;
     await this.allow(signal);
-    for (let design = this.unallowed(); design; design = this.unallowed()) await this.request(design.key, signal);
-    if (changes && place !== this.place) throw new Error(MOVED);
+    if (usesFront) for (let design = this.unallowed(); design; design = this.unallowed()) await this.permitDesign(design, signal);
+    if (this.running && (endsJob || (changes && this.ending)))
+      throw new Error("Other calls of this chat are still running. Call this again when they are done.");
+    if (endsJob) await this.finish();
+    if (changes && usesFront && place !== this.place) throw new Error(MOVED);
     if (changes) this.begin();
     clearTimeout(this.quiet);
     this.running += 1;
     const { signal: stopped } = this.open;
+    this.ending ||= endsJob;
+    const { grant } = this;
+    const files = new CallFiles(grant.folder, this.made, (file) => this.note("saved", basename(file)));
     try {
-      const result = await run(this.editing());
+      const result = await run({
+        name: this.asker,
+        grant,
+        steps: this.steps,
+        reviews: this.reviews,
+        turn: this.editing(),
+        files,
+        signal,
+        note: (did, name) => this.note(did, name),
+        permit: async (designs) => {
+          for (const design of designs) if (!grant.covers(design)) await this.permitDesign(design, signal);
+        },
+        agree: async (subject, question) => {
+          if (this.agreed.delete(subject)) return;
+          await this.ask(subject, question, signal, () => this.agreed.add(subject));
+          this.agreed.delete(subject);
+        },
+      });
       if (stopped.aborted) throw new Error(STOPPED);
-      if (kind === "reads" && !result.isError && !signal.aborted) this.hasRead = true;
+      if (informs && !result.isError && !signal.aborted) this.hasRead = true;
       return result;
     } finally {
+      files.end();
       this.running -= 1;
       this.rest();
     }
@@ -167,7 +234,7 @@ export class OutsideSession implements Worker {
   private rest() {
     this.lastCall = Date.now();
     clearTimeout(this.quiet);
-    if (!this.running && this.changes >= MOST_CHANGES) this.finish();
+    if (!this.running && (this.ending || this.changes >= MOST_CHANGES)) this.finish();
     else if (!this.running && this.state === "working") this.quiet = setTimeout(() => this.finish(), JOB_ENDS_AFTER);
   }
 
@@ -217,52 +284,51 @@ export class OutsideSession implements Worker {
     this.around.onChange();
   }
 
-  private finish() {
+  private note(did: Did, name: string) {
+    this.notes.set(did, (this.notes.get(did) ?? new Set()).add(name));
+  }
+
+  private async finish() {
     clearTimeout(this.quiet);
     const { turn } = this;
+    const notes = [...this.notes].map(([did, names]) => ({ did, names: [...names] }));
+    this.notes.clear();
     if (turn) this.seen = turn.lastSeen;
     this.readings += turn?.refreshes ?? 0;
     this.turn = undefined;
     this.changes = 0;
+    this.ending = false;
     this.state = "idle";
     this.around.desk.release(this);
     this.around.onChange();
-    void turn?.finish().then((edits) => edits.length && this.around.onResult(this.grant.agent, edits));
+    const edits = (await turn?.finish()) ?? [];
+    if (edits.length || notes.length) this.around.onResult(this.grant.agent, { edits, notes });
   }
 
-  private async request(subject: string, signal: AbortSignal) {
+  private async ask(subject: string, question: Question, signal: AbortSignal, onYes: () => void) {
     if (!this.refused.has(subject)) {
-      this.asking ??= this.question(subject).finally(() => {
-        this.asking = undefined;
-      });
-      await orWaiting(this.asking, signal);
+      const asking = this.asking.get(subject) ?? this.put(subject, question, onYes).finally(() => this.asking.delete(subject));
+      this.asking.set(subject, asking);
+      await orWaiting(asking, signal);
       if (this.open.signal.aborted) throw new Error(STOPPED);
     }
     if (this.refused.has(subject)) throw new Error(REFUSED);
   }
 
-  private async question(subject: string) {
-    const design = documentInFront(this.around.bridge.state);
-    const { agent, folder } = this.grant;
-    const files = folder === undefined ? "" : ` and the design files in ${short(folder)}`;
-    const question = subject
-      ? {
-          message: `${this.name}${folder === undefined ? "" : ` from ${short(folder)}`} wants to use “${design?.name}”.`,
-          detail: "It can then read and change this design.",
-        }
-      : {
-          message: `${this.name} wants to use Blackhole Design.`,
-          detail: design
-            ? `It can then read and change the open design “${design.name}”${files}.`
-            : `No design is open now. It can then read and change designs that you allow${files}.`,
-        };
+  private async put(subject: string, question: Question, onYes: () => void) {
     const { signal } = this.open;
-    if (await this.around.questions.ask(`${this.grant.id} ${subject || design?.key}`, { agent, ...question }, signal))
-      this.grant.give(design?.blank ? undefined : design?.key);
+    const about = subject || documentInFront(this.around.bridge.state)?.key;
+    if (await this.around.questions.ask(`${this.grant.id} ${about}`, { agent: this.grant.agent, ...question }, signal)) onYes();
     else if (!signal.aborted) this.refused.add(subject);
   }
 
+  private permitDesign({ key, name }: Pick<OpenDocument, "key" | "name">, signal: AbortSignal) {
+    const question = { message: `${this.asker} wants to use “${name}”.`, detail: "It can then read and change this design." };
+    return this.ask(key, question, signal, () => this.grant.give(key));
+  }
+
   private editing() {
+    const { grant, steps } = this;
     this.turn ??= new EditTurn(
       randomUUID(),
       this.around.bridge,
@@ -275,7 +341,16 @@ export class OutsideSession implements Worker {
         await saveFile(OUTSIDE_PICTURES, file, png);
         return file;
       },
-      this.grant,
+      {
+        covers: (design) => grant.covers(design),
+        worksOn: (design) => grant.worksOn(design),
+        stepped: (design, before, after) => steps.stepped(design, before, after),
+        renamed: (design, before, after) => {
+          steps.renamed(design, before, after.revision);
+          this.around.onRenamed(design, before, after);
+        },
+      },
+      this.left,
     );
     return this.turn;
   }

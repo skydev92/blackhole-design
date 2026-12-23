@@ -22,7 +22,21 @@ const OTHER_DESIGN = "The person switched to another design just now. Call the t
 const PICTURE_SIDE = 1024;
 const MARGIN = 24;
 
-export type Permission = { covers(document: EditorDocument): boolean; worksOn(document: string): void };
+export type Permission = {
+  covers(document: EditorDocument): boolean;
+  worksOn(document: string): void;
+  stepped(document: string, before: number, after: number): void;
+  renamed(document: string, before: number, after: Pick<EditorDocument, "name" | "revision">): void;
+};
+
+export function moved<T extends Pick<AgentEdit, "documentName" | "before" | "after">>(
+  edit: T,
+  from: number,
+  { name, revision }: Pick<EditorDocument, "name" | "revision">,
+): T {
+  const now = (known: number) => (known === from ? revision : known);
+  return { ...edit, documentName: name, before: now(edit.before), after: now(edit.after) };
+}
 
 export type Picture = string | Uint8Array | (() => Promise<Uint8Array>);
 
@@ -60,6 +74,8 @@ export function checkCall(call: AbortSignal | undefined) {
   if (call?.aborted) throw new Error(GIVEN_UP);
 }
 
+export type StepResult = "nothing" | "opens" | "keeps" | "edits";
+
 export class EditTurn {
   private readonly changes = new Map<string, Changes>();
   private readonly placedIn = new Map<string, Map<string, Placement>>();
@@ -82,6 +98,7 @@ export class EditTurn {
     private readonly leftOut: boolean,
     private readonly savePicture: (png: Uint8Array) => Promise<string>,
     private readonly permission?: Permission,
+    private readonly left = new Map<string, EditorDocument>(),
   ) {
     this.subject = seen;
   }
@@ -218,6 +235,31 @@ export class EditTurn {
     throw new Error("The marked area is on another page. Ask the person to go back to it, or to mark an area here.");
   }
 
+  step<T>(work: (front: EditorDocument | null) => Promise<EditorReply<T>>, call?: AbortSignal, does: StepResult = "nothing") {
+    return this.enqueue(async () => {
+      this.count();
+      checkCall(call);
+      const front = documentInFront(this.bridge.state) ?? null;
+      const current = !this.outdated && isSamePlace(this.seen, front);
+      if (current && front) this.left.set(front.key, front);
+      const { result, error, document, between } = await this.dispatch(front, () => work(front), call);
+      if (error === DOCUMENT_CHANGED) throw this.changed(document);
+      if (document === undefined) throw new Error(error);
+      const stays = document?.key === front?.key;
+      const known = stays ? current : does === "opens" || isSamePlace(document, this.left.get(document?.key ?? "") ?? null);
+      this.seen = document;
+      this.outdated = !known || between;
+      this.refreshes += 1;
+      if (front && document && stays && !between && document.revision !== front.revision) {
+        if (does === "edits") this.record(front, document);
+        else if (does === "keeps") this.renamed(front, document);
+        else this.outdated = true;
+      }
+      if (error !== undefined) throw new Error(error);
+      return { result: result as T, document };
+    });
+  }
+
   change<T>(refreshes: number, work: (expected: EditorDocument) => Promise<EditorReply<T>>, call?: AbortSignal) {
     return this.enqueue(async () => {
       this.count();
@@ -320,8 +362,15 @@ export class EditTurn {
     if (this.outdated) throw this.changed();
   }
 
+  renamed({ key, revision }: Pick<EditorDocument, "key" | "revision">, after: Pick<EditorDocument, "name" | "revision">) {
+    this.permission?.renamed(key, revision, after);
+    const own = this.changes.get(key);
+    if (own) this.changes.set(key, moved(own, revision, after));
+  }
+
   private record(before: EditorDocument, after: EditorDocument) {
     this.permission?.worksOn(after.key);
+    this.permission?.stepped(after.key, before.revision, after.revision);
     const earlier = this.changes.get(after.key);
     this.changes.set(after.key, {
       documentKey: after.key,

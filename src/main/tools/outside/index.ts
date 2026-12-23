@@ -4,16 +4,18 @@ import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { AGENT_IDS, type AgentId } from "@shared/agent";
+import type { EditorDocument } from "@shared/editor";
 import type { OutsideResult, OutsideState } from "@shared/outside";
 import { app, type BrowserWindow, ipcMain } from "electron";
 import type { EditorBridge } from "../../editor/bridge";
 import type { Desk } from "../desk";
+import { moved } from "../edit-turn";
 import { callTool, carries, listen, newToken, readJson, reply } from "../server";
 import { chatApps, outsideDir, rememberStopped, saveChatApps, workFolder, writePrivate } from "./access";
 import { install } from "./install";
 import { Questions } from "./questions";
-import { Grant, OutsideSession } from "./session";
-import { INSTRUCTIONS, kindOf, outsideTools } from "./tools";
+import { type Done, Grant, OutsideSession } from "./session";
+import { INSTRUCTIONS, needsOf, outsideTools } from "./tools";
 
 type Call = {
   session: string;
@@ -22,7 +24,7 @@ type Call = {
   tools?: unknown;
   wait?: number;
   name?: unknown;
-  arguments?: unknown;
+  arguments?: object;
   thread?: unknown;
 };
 
@@ -76,8 +78,17 @@ export function serveOutside(
     desk,
     questions,
     onChange,
-    onResult: (agent: AgentId, edits: OutsideResult["edit"][]) => {
-      results = [...edits.map((edit) => ({ id: randomUUID(), agent, edit })), ...results].slice(0, MOST_RESULTS);
+    onResult: (agent: AgentId, { edits, notes }: Done) => {
+      const done = [...notes, ...edits.map((edit) => ({ edit }))].map((result) => ({ id: randomUUID(), agent, ...result }));
+      results = [...done, ...results].slice(0, MOST_RESULTS);
+      onChange();
+    },
+    onRenamed: (design: string, before: number, { name, revision }: Pick<EditorDocument, "name" | "revision">) => {
+      results = results.map((result) =>
+        "edit" in result && result.edit.documentKey === design
+          ? { ...result, edit: moved(result.edit, before, { name, revision }) }
+          : result,
+      );
       onChange();
     },
   };
@@ -115,7 +126,8 @@ export function serveOutside(
       if (call.name === "app_status") {
         return await session.look(signal, () => callTool(outsideTools(bridge, grant), call));
       }
-      return await session.use(kindOf(call.name), signal, (turn) => callTool(outsideTools(bridge, grant, turn, signal, call.thread), call));
+      const needs = needsOf(String(call.name), { ...call.arguments });
+      return await session.use(needs, signal, (current) => callTool(outsideTools(bridge, grant, current, call.thread), call));
     } catch (error) {
       return failed((error as Error).message);
     }

@@ -202,10 +202,34 @@ index 779f803..4defedf 100644
  async fn pick_files(accept: &str, multiple: bool) -> Result<Option<Vec<Result<(String, Vec<u8>), String>>>, wasm_bindgen::JsValue> {
      let window = web_sys::window().ok_or("no window")?;
 diff --git a/crates/engine/src/assets/library.rs b/crates/engine/src/assets/library.rs
-index 11ea4d68..6fb392cc 100644
+index 11ea4d6..45abd84 100644
 --- a/crates/engine/src/assets/library.rs
 +++ b/crates/engine/src/assets/library.rs
-@@ -797,17 +797,10 @@ fn now() -> Option<std::time::SystemTime> {
+@@ -5,8 +5,7 @@
+ //!   asset keeps the library version it last changed in, so files using the library update only
+ //!   what changed. Variables hidden from publishing stay out unless something published uses them.
+ //! - **Read** ([`Cache`]): library files are read read-only (only their library entries, with size
+-//!   limits) and again whenever they change on disk. The browser has no file system: there every
+-//!   read is a clear error.
++//!   limits) and again whenever they change on disk.
+ //! - **Use** ([`import`], [`import_styles`], [`import_variables`]): assets are copied into the
+ //!   document's library store as read-only main components, and into its styles and variables as
+ //!   read-only linked copies; [`check_read_only`] refuses other edits of them.
+@@ -37,8 +36,6 @@ const MAX_CACHED: usize = 64;
+ const MAX_ASSETS: usize = 100_000;
+ /// Why library edits are refused.
+ pub const READ_ONLY: &str = "library components, styles and variables can't be edited in this file: edit them in their library file and publish it";
+-#[cfg(target_arch = "wasm32")]
+-const NO_FILES: &str = "libraries need the desktop app: the browser has no file system";
+ 
+ fn disabled(cmd: &str, msg: impl Into<String>) -> EngineError {
+     EngineError::Disabled(cmd.to_string(), msg.into())
+@@ -793,21 +790,14 @@ fn now() -> Option<std::time::SystemTime> {
+ 
+ #[cfg(target_arch = "wasm32")]
+ fn now() -> Option<std::time::SystemTime> {
+-    None
++    crate::file_access::now()
  }
  
  /// Observe the generation of a confined native file for cache and save-conflict checks.
@@ -223,8 +247,47 @@ index 11ea4d68..6fb392cc 100644
  /// A library read from a file or a server, with the modes chosen inside its instances marked when
  /// it was published before they were overrides ([`crate::components::mark_layer_modes`]).
  pub(crate) fn settled(mut lib: PublishedLibrary) -> PublishedLibrary {
+@@ -816,20 +806,23 @@ pub(crate) fn settled(mut lib: PublishedLibrary) -> PublishedLibrary {
+ }
+ 
+ #[cfg(not(target_arch = "wasm32"))]
++fn opened(path: &str) -> Result<impl std::io::Read + std::io::Seek> {
++    crate::file_access::open(path).map(std::io::BufReader::new)
++}
++
++#[cfg(target_arch = "wasm32")]
++fn opened(path: &str) -> Result<impl std::io::Read + std::io::Seek> {
++    crate::file_access::read_library(path, MAX_LIBRARY_FILE).map(std::io::Cursor::new)
++}
++
+ fn read_file(path: &str) -> std::result::Result<PublishedLibrary, String> {
+-    let f = crate::file_access::open(path).map_err(|e| e.to_string())?;
+-    match figcraft_format::read_library(std::io::BufReader::new(f)) {
++    match figcraft_format::read_library(opened(path).map_err(|e| e.to_string())?) {
+         Ok(Some(lib)) => Ok(settled(lib)),
+         Ok(None) => Err(format!("{path} has no published library: open it and publish it first (Libraries ▸ Publish library…)")),
+         Err(e) => Err(format!("{path}: {e}")),
+     }
+ }
+ 
+-#[cfg(target_arch = "wasm32")]
+-fn read_file(_path: &str) -> std::result::Result<PublishedLibrary, String> {
+-    Err(NO_FILES.into())
+-}
+-
+ /// Turn `path` into an absolute path (library links outlive the working directory).
+ pub fn absolute_path(path: &str) -> String {
+     #[cfg(not(target_arch = "wasm32"))]
+@@ -925,6 +918,7 @@ pub fn resolve_links(doc: &mut Document, doc_path: &str) {
+         {
+             l.path = p.to_string_lossy().into_owned();
+         } else if !l.path.is_empty()
++            && l.path.as_bytes().get(1) != Some(&b':')
+             && std::path::Path::new(&l.path).is_relative()
+             && let Some(p) = lexical(&folder.join(&l.path)).to_str().filter(|p| craft_docpath::is_local(p))
+         {
 diff --git a/crates/engine/src/automation/file_access.rs b/crates/engine/src/automation/file_access.rs
-index 3da64b7c..0e8d5b97 100644
+index 3da64b7..f2e840c 100644
 --- a/crates/engine/src/automation/file_access.rs
 +++ b/crates/engine/src/automation/file_access.rs
 @@ -28,6 +28,11 @@ use craft_docpath::Refused;
@@ -234,7 +297,7 @@ index 3da64b7c..0e8d5b97 100644
 +#[cfg(target_arch = "wasm32")]
 +mod host_files;
 +#[cfg(target_arch = "wasm32")]
-+pub use host_files::{HostFiles, HostStat, create_dir_all, exists, install_host, is_gone, read_capped, stamp, stat, write_over};
++pub use host_files::{HostFiles, HostStat, create_dir_all, exists, install_host, is_gone, now, read_capped, read_library, stamp, stat, write_over};
 +
  /// What a command does with a file.
  #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -291,10 +354,10 @@ index 3da64b7c..0e8d5b97 100644
      std::fs::create_dir_all(allow(path, Access::Write)?).map_err(io(path))
 diff --git a/crates/engine/src/automation/file_access/host_files.rs b/crates/engine/src/automation/file_access/host_files.rs
 new file mode 100644
-index 0000000..5db8238
+index 0000000..f686213
 --- /dev/null
 +++ b/crates/engine/src/automation/file_access/host_files.rs
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,82 @@
 +use std::path::Path;
 +use std::sync::OnceLock;
 +use std::time::SystemTime;
@@ -309,6 +372,8 @@ index 0000000..5db8238
 +
 +pub struct HostFiles {
 +    pub read: fn(&Path, u64) -> std::io::Result<Vec<u8>>,
++    pub library: fn(&Path, u64) -> std::io::Result<Vec<u8>>,
++    pub now: fn() -> SystemTime,
 +    pub write: fn(&Path, &[u8], Option<(u64, SystemTime)>) -> std::io::Result<HostStat>,
 +    pub stat: fn(&Path) -> std::io::Result<HostStat>,
 +}
@@ -325,6 +390,15 @@ index 0000000..5db8238
 +
 +pub fn stat(path: impl AsRef<Path>) -> std::io::Result<HostStat> {
 +    host().and_then(|files| (files.stat)(path.as_ref()))
++}
++
++pub fn now() -> Option<SystemTime> {
++    host().ok().map(|files| (files.now)())
++}
++
++pub fn read_library(path: impl AsRef<Path>, max: u64) -> Result<Vec<u8>> {
++    let path = &allow(path.as_ref(), Access::Read)?;
++    host().and_then(|files| (files.library)(path, max)).map_err(io(path))
 +}
 +
 +pub fn read_capped(path: impl AsRef<Path>, max: u64) -> Result<Vec<u8>> {
@@ -797,6 +871,25 @@ index d640b17..150bb3e 100644
      }
  
      pub fn import_dialog(&mut self, place: bool) {
+diff --git a/crates/ui-egui/src/panels/assets_panel.rs b/crates/ui-egui/src/panels/assets_panel.rs
+index 344bcef..9cc2850 100644
+--- a/crates/ui-egui/src/panels/assets_panel.rs
++++ b/crates/ui-egui/src/panels/assets_panel.rs
+@@ -2179,11 +2179,9 @@ fn enabled_libraries(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
+     }
+     ui.add_space(4.0);
+     let mut add = false;
+-    if !cfg!(target_arch = "wasm32") {
+-        start_row(ui, |ui| {
+-            add = crate::widgets::button(ui, tr("Add library file…"), false, true).clicked();
+-        });
+-    }
++    start_row(ui, |ui| {
++        add = crate::widgets::button(ui, tr("Add library file…"), false, true).clicked();
++    });
+     ui.add_space(4.0);
+     let pasted = if crate::ONLINE {
+         start_row(ui, |ui| {
 diff --git a/crates/ui-egui/src/pending_open.rs b/crates/ui-egui/src/pending_open.rs
 index ed0dd84..2a42de5 100644
 --- a/crates/ui-egui/src/pending_open.rs

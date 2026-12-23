@@ -7,6 +7,7 @@ export type Settings = Preferences & {
   layout: Layout;
   window: { width: number; height: number; maximized: boolean };
   recentFiles: string[];
+  libraries: string[];
   projects: string[];
 };
 
@@ -18,6 +19,7 @@ const defaults: Settings = {
   layout: { chatWidth: CHAT_WIDTH.initial, chatOpen: true },
   window: { width: 1480, height: 940, maximized: false },
   recentFiles: [],
+  libraries: [],
   projects: [],
 };
 
@@ -47,6 +49,7 @@ function load(): Settings {
       layout: parseLayout(raw.layout),
       window: { ...defaults.window, ...raw.window },
       recentFiles: paths(raw.recentFiles),
+      libraries: paths(raw.libraries),
       projects: paths(raw.projects),
     };
   } catch {

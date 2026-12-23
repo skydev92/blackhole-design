@@ -23,6 +23,8 @@ const at = (expected: EditorDocument | null | undefined) => (expected === undefi
 
 type Pending = { resolve: (reply: EditorReply) => void; reject: (error: Error) => void };
 
+export type StepGuard = { about?: string | null; expected?: unknown; reviewed?: { document: string; stamp: string } };
+
 export class EditorBridge extends EventEmitter<{ state: [EditorState] }> {
   private contents: WebContents | undefined;
   private nextId = 1;
@@ -64,8 +66,24 @@ export class EditorBridge extends EventEmitter<{ state: [EditorState] }> {
     return this.call<T>("run", { command, params }, bytes);
   }
 
-  change<T>(expected: EditorDocument | null, command: string, params: object, turn?: string) {
-    return this.send("run", { command, params, turn, expected: expected?.position ?? null }) as Promise<EditorReply<T>>;
+  change<T>(expected: EditorDocument | null, command: string, params: object, turn?: string, job?: string) {
+    return this.send("run", { command, params, turn, job, expected: expected?.position ?? null }) as Promise<EditorReply<T>>;
+  }
+
+  step<T>(command: string, params: object, turn: string, job: string, guard: StepGuard = {}) {
+    return this.send("run", { command, params, turn, job, ...guard }) as Promise<EditorReply<T>>;
+  }
+
+  bringToFront(document: string, turn: string) {
+    return this.send("front", { document, turn });
+  }
+
+  closeDesign(document: string, turn: string, stamp?: string) {
+    return this.send("closeDesign", { document, turn, stamp });
+  }
+
+  undoTo(document: string, from: number, to: number, turn: string) {
+    return this.send("goTo", { document, from, to, turn });
   }
 
   finishEdit(document: string, expected?: unknown) {

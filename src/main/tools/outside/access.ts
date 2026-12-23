@@ -1,6 +1,6 @@
 import { chmodSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { AGENT_IDS, type AgentId } from "@shared/agent";
 import { app } from "electron";
 import { isInside, isNetworkPath, realPath } from "../../files/disk";
@@ -69,13 +69,10 @@ export function workFolder(given: string) {
   return isWide ? undefined : folder;
 }
 
+export const isHidden = (path: string) => path.split(/[\\/]/).some((part) => part.startsWith("."));
+
 export function isWithin(folder: string | undefined, path: string) {
   if (folder === undefined || isNetworkPath(path) || realPath(folder) !== folder) return false;
-  return [resolve(path), realPath(path)].every(
-    (place) =>
-      isInside(folder, place) &&
-      !relative(folder, place)
-        .split(sep)
-        .some((part) => part.startsWith(".")),
-  );
+  const isOpen = (place: string) => isInside(folder, place) && !isHidden(relative(folder, place));
+  return isOpen(resolve(path)) && isOpen(realPath(path));
 }

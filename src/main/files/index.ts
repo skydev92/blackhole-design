@@ -10,9 +10,11 @@ import {
   keepRecentFiles,
   reachable,
   readDocument,
+  readLibrary,
   recentFiles,
   statDocument,
   writeDocument,
+  writeForJob,
 } from "./disk";
 import {
   discardRecovery,
@@ -65,11 +67,12 @@ export function serveFiles(window: BrowserWindow, bridge: EditorBridge, isEditor
     return response === 0;
   };
 
-  reply("files:read", (path: string, limit: number) => readDocument(path, limit));
-  reply("files:write", async (path: string, bytes: Uint8Array, was: [number, number] | null) =>
-    writeDocument(path, bytes, await expectedAt(path, was, askToReplace)),
+  reply("files:read", readDocument);
+  reply("files:read-library", readLibrary);
+  reply("files:write", async (path: string, bytes: Uint8Array, was: [number, number] | null, job?: string) =>
+    job === undefined ? writeDocument(path, bytes, await expectedAt(path, was, askToReplace)) : writeForJob(path, bytes, job),
   );
-  reply("files:stat", (path: string) => statDocument(path));
+  reply("files:stat", statDocument);
   reply("files:may-revert", async (name: string) => {
     const { response } = await dialog.showMessageBox(window, {
       type: "warning",

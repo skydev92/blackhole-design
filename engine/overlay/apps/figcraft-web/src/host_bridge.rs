@@ -17,7 +17,7 @@ use figcraft_engine::{DocState, ToolId, all_commands};
 use figcraft_render::retained::pattern_sources_of;
 use figcraft_render::shadow::outline_caster;
 use figcraft_ui_egui::pending_open::PendingOpen;
-use figcraft_ui_egui::{FigApp, control, menus, windows};
+use figcraft_ui_egui::{FigApp, control, menus, tabs, windows};
 use serde_json::{Value, json};
 use wasm_bindgen::{JsCast as _, JsValue, closure::Closure};
 
@@ -164,7 +164,10 @@ fn answer_next(app: &mut FigApp, ctx: &egui::Context) {
     let result = if late {
         Err("the app is closing".to_owned())
     } else {
-        serde_json::from_str(&call.params).map_err(|e| e.to_string()).and_then(|params| answer(app, ctx, &call.method, params, &call.bytes))
+        serde_json::from_str(&call.params).map_err(|e| e.to_string()).and_then(|params: Value| {
+            let job = params["job"].as_str().map_or(JsValue::UNDEFINED, JsValue::from_str);
+            crate::host_files::during(job, || answer(app, ctx, &call.method, params, &call.bytes))
+        })
     };
     let state = state(app, ctx).to_string();
     publish(&state);
@@ -235,7 +238,7 @@ fn publish(state: &str) {
 }
 
 fn edits(method: &str) -> bool {
-    matches!(method, "run" | "show" | "goTo" | "placeImage")
+    matches!(method, "run" | "show" | "goTo" | "placeImage" | "front" | "closeDesign")
 }
 
 fn away(app: &FigApp) -> bool {
@@ -323,13 +326,27 @@ fn answer(app: &mut FigApp, ctx: &egui::Context, method: &str, mut params: Value
     {
         return Err(CHANGED.to_owned());
     }
+    if let Some(about) = params.get("about")
+        && *about != front(app).map_or(Value::Null, |ds| key(ds).into())
+    {
+        return Err(CHANGED.to_owned());
+    }
+    if front(app).is_some_and(|ds| written_by(app, ds, &params).any(|tab| tab.preview.is_some())) {
+        return Err("this design or one of its branches shows an older version; end that preview first".to_owned());
+    }
+    if let Some(reviewed) = params.get("reviewed")
+        && stamp(app, &app.session.docs[place_of(app, &reviewed["document"])?]) != reviewed["stamp"]
+    {
+        return Err(CHANGED.to_owned());
+    }
     let about_front = matches!(method, "finishEdit" | "show" | "inspect" | "goTo" | "layersIn" | "placeImage" | "original") || method == "image" && params["revision"].is_null();
     if about_front && front(app).is_none() {
         return Err(NOT_IN_FRONT.to_owned());
     }
     let theme = matches!(params["command"].as_str(), Some("view.themeLight" | "view.themeDark"));
-    let opens = matches!(params["command"].as_str(), Some("file.open" | "file.new"));
-    if method == "run" && !theme && !opens && front(app).is_none() {
+    let opens = matches!(params["command"].as_str(), Some("file.open" | "file.new" | "file.newBoard" | "file.newFromTemplate"));
+    let lists = params["command"] == "template.list";
+    if method == "run" && !theme && !opens && !lists && front(app).is_none() {
         return Err(NOT_IN_FRONT.to_owned());
     }
     if edits(method) && !theme && (busy(app) || app.session.tool.pen.is_some()) {
@@ -371,6 +388,15 @@ fn answer(app: &mut FigApp, ctx: &egui::Context, method: &str, mut params: Value
                 ds.doc = doc;
                 ds.history = history;
             }
+            if batch && !params["job"].is_null() {
+                leave_modes(app);
+            }
+            if opens
+                && result.is_ok()
+                && let Some(made) = app.session.ds().ok().map(key)
+            {
+                bring_to_front(app, ctx, &json!({"document": made}))?;
+            }
             result.map(text)
         }
         "inspect" => {
@@ -409,9 +435,16 @@ fn answer(app: &mut FigApp, ctx: &egui::Context, method: &str, mut params: Value
         }
         "cancelEdits" => Ok(JsValue::NULL),
         "documents" => {
-            let list = app.session.docs.iter().map(|ds| json!({"key": key(ds), "name": ds.document_itself().name, "path": ds.path, "dirty": ds.is_dirty(), "blank": blank(ds)}));
+            let list = app.session.docs.iter().map(|ds| {
+                let main = ds.branch_of.as_ref().and_then(|(main, _)| app.session.docs.iter().find(|ds| ds.uid == *main)).map(key);
+                let dirty = ds.is_dirty() || branches_of(app, ds).any(DocState::is_dirty);
+                let branch = ds.branch_of.as_ref().map(|(_, id)| id);
+                json!({"key": key(ds), "name": ds.document_itself().name, "path": ds.path, "dirty": dirty, "blank": blank(ds), "revision": content(ds), "stamp": stamp(app, ds), "main": main, "branch": branch})
+            });
             Ok(text(list.collect()))
         }
+        "front" => bring_to_front(app, ctx, &params).map(|()| JsValue::NULL),
+        "closeDesign" => close_design(app, ctx, &params).map(|()| JsValue::NULL),
         "hold" => hold(app, &params).map(|()| JsValue::NULL),
         "compare" => compare(app, &params).map(text),
         "original" => original(app, ctx, &params).map(text),
@@ -421,6 +454,72 @@ fn answer(app: &mut FigApp, ctx: &egui::Context, method: &str, mut params: Value
         "image" => image(app, &params),
         _ => Err(format!("unknown method `{method}`")),
     }
+}
+
+fn leave_modes(app: &mut FigApp) {
+    if app.session.ds().is_ok_and(|ds| ds.vector_edit.is_some()) {
+        app.session.execute("vector.edit.end", &json!({})).ok();
+    }
+    if app.session.ds().is_ok_and(|ds| ds.text_edit.is_some()) {
+        app.session.execute("text.edit.end", &json!({})).ok();
+    }
+    app.session.execute("text.endPreview", &json!({})).ok();
+}
+
+fn place_of(app: &FigApp, wanted: &Value) -> Result<usize, String> {
+    app.session.docs.iter().position(|ds| *wanted == key(ds)).ok_or_else(|| "that design is closed".to_owned())
+}
+
+fn leave_start(app: &mut FigApp) {
+    if let Some(presented) = app.ui.present_active.filter(|_| app.ui.present.is_some()) {
+        tabs::close_present(app, presented);
+    }
+    app.ui.home = false;
+}
+
+fn bring_to_front(app: &mut FigApp, ctx: &egui::Context, params: &Value) -> Result<(), String> {
+    let index = place_of(app, &params["document"])?;
+    leave_start(app);
+    control::handle(app, ctx, "engine.execute", &json!({"command": "doc.switch", "params": {"index": index}})).map(|_| ())
+}
+
+fn close_design(app: &mut FigApp, ctx: &egui::Context, params: &Value) -> Result<(), String> {
+    let index = place_of(app, &params["document"])?;
+    let force = params["stamp"].is_string();
+    if force && params["stamp"] != stamp(app, &app.session.docs[index]) {
+        return Err(CHANGED.to_owned());
+    }
+    control::handle(app, ctx, "engine.execute", &json!({"command": "file.close", "params": {"index": index, "force": force}})).map(|_| ())
+}
+
+fn branches_of<'a>(app: &'a FigApp, ds: &DocState) -> impl Iterator<Item = &'a DocState> {
+    let main = ds.uid;
+    app.session.docs.iter().filter(move |tab| tab.branch_of.as_ref().is_some_and(|(of, _)| *of == main))
+}
+
+fn written_by<'a>(app: &'a FigApp, ds: &'a DocState, params: &'a Value) -> impl Iterator<Item = &'a DocState> {
+    let main = ds.branch_of.as_ref().map_or(ds.uid, |(of, _)| *of);
+    let wanted = params["params"]["id"].as_str().or(ds.branch_of.as_ref().map(|(_, id)| id.as_str()));
+    let writes = matches!(params["command"].as_str(), Some("branch.updateFromMain" | "branch.merge" | "branch.archive"));
+    app.session.docs.iter().filter(move |tab| {
+        writes && (tab.uid == main || tab.branch_of.as_ref().is_some_and(|(of, id)| *of == main && wanted == Some(id.as_str())))
+    })
+}
+
+fn stamp(app: &FigApp, ds: &DocState) -> String {
+    let own = |ds: &DocState| {
+        let mut history = DefaultHasher::new();
+        for version in &ds.versions {
+            (&version.id, &version.name, &version.description).hash(&mut history);
+        }
+        for branch in &ds.branches {
+            let open = branches_of(app, ds).any(|tab| tab.branch_of.as_ref().is_some_and(|(_, id)| *id == branch.id));
+            let head = (!open).then_some(Arc::as_ptr(&branch.head));
+            (&branch.id, &branch.name, format!("{:?}", branch.state), head).hash(&mut history);
+        }
+        format!("{}-{}-{:x}", key(ds), content(ds), history.finish())
+    };
+    std::iter::once(own(ds)).chain(branches_of(app, ds).map(own)).collect::<Vec<_>>().join(" ")
 }
 
 fn hold(app: &mut FigApp, params: &Value) -> Result<(), String> {

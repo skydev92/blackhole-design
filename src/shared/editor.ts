@@ -24,7 +24,11 @@ export type EditorDocument = {
   selectedArea: Area | null;
 };
 
-export type OpenDocument = Pick<EditorDocument, "key" | "name" | "path" | "dirty" | "blank">;
+export type OpenDocument = Pick<EditorDocument, "key" | "name" | "path" | "dirty" | "blank" | "revision"> & {
+  stamp: string;
+  main: string | null;
+  branch: string | null;
+};
 
 export type EditorState = {
   document: EditorDocument | null;

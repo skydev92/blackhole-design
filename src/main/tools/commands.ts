@@ -15,15 +15,27 @@ const BLOCKED = [
   /^object\.(restoreThumbnail|setThumbnail)$/,
   /^proto\.(closePreview|link|present|preview)/,
   /^text\.(clearStandIn|edit\.|endPreview|loadFont|openLink|preview|rescanFonts|standIn)/,
+  /^variable\.suggest$/,
   /^vector\.(edit\.|generate)/,
 ];
 const MAX_RESULTS = 12;
 
-export type CommandPolicy = (id: string) => boolean;
+export type Step = { command: string; params: object };
 
-export const isAllowed: CommandPolicy = (id) => ALLOWED.some((pattern) => pattern.test(id)) && !BLOCKED.some((pattern) => pattern.test(id));
+export type CommandPolicy = {
+  refuses(id: string): string | undefined;
+  toolFor?(id: string): string | undefined;
+  prepare?(steps: Step[]): Step[];
+  describe?(command: EditorCommand): EditorCommand;
+};
 
-export function searchCommands(commands: EditorCommand[], search: string, allowed: CommandPolicy) {
+const isAllowed = (id: string) => ALLOWED.some((pattern) => pattern.test(id)) && !BLOCKED.some((pattern) => pattern.test(id));
+
+export const CHAT_COMMANDS: CommandPolicy = {
+  refuses: (id) => (isAllowed(id) ? undefined : "The person can use the editor's own menus for this."),
+};
+
+export function searchCommands(commands: EditorCommand[], search: string, policy: CommandPolicy) {
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
   const score = ({ id, label, menu, params }: EditorCommand) => {
     const name = `${id} ${label}`.toLowerCase();
@@ -34,12 +46,13 @@ export function searchCommands(commands: EditorCommand[], search: string, allowe
     );
   };
   return commands
-    .filter(({ id }) => allowed(id))
+    .map((command) => policy.describe?.(command) ?? command)
+    .filter(({ id }) => !policy.refuses(id) || policy.toolFor?.(id))
     .map((command) => ({ command, points: score(command) }))
     .filter(({ points }) => points > 0)
     .sort((a, b) => b.points - a.points)
     .slice(0, MAX_RESULTS)
-    .map(({ command: { id, label, params } }) => ({ id, label, params }));
+    .map(({ command: { id, label, params } }) => ({ id, label, params, tool: policy.toolFor?.(id) }));
 }
 
 function readsFile(value: unknown): boolean {
@@ -48,8 +61,9 @@ function readsFile(value: unknown): boolean {
   return Object.values(value).some(readsFile);
 }
 
-export function whyRefused(command: string, params: object, allowed: CommandPolicy) {
-  if (!allowed(command)) return `${command} is not available to you. The person can use the editor's own menus for this.`;
+export function whyRefused(command: string, params: object, policy: CommandPolicy) {
+  const refusal = policy.refuses(command);
+  if (refusal) return `${command} is not available to you. ${refusal}`;
   if (readsFile(params)) return "You cannot read image files or web addresses. Use an image that is already in the design.";
   return undefined;
 }

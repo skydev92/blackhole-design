@@ -9,9 +9,11 @@ contextBridge.exposeInMainWorld("editorHost", {
   publishArea: (state: object) => ipcRenderer.send("editor:area", state),
   publishState: (state: object) => ipcRenderer.send("editor:state", state),
   files: {
-    read: (path: string, limit: number) => ipcRenderer.sendSync("files:read", path, limit),
-    write: (path: string, bytes: Uint8Array, was: [number, number] | null) => ipcRenderer.sendSync("files:write", path, bytes, was),
-    stat: (path: string) => ipcRenderer.sendSync("files:stat", path),
+    read: (path: string, limit: number, job?: string) => ipcRenderer.sendSync("files:read", path, limit, job),
+    readLibrary: (path: string, limit: number, job?: string) => ipcRenderer.sendSync("files:read-library", path, limit, job),
+    write: (path: string, bytes: Uint8Array, was: [number, number] | null, job?: string) =>
+      ipcRenderer.sendSync("files:write", path, bytes, was, job),
+    stat: (path: string, job?: string) => ipcRenderer.sendSync("files:stat", path, job),
     recents: () => ipcRenderer.sendSync("files:recents"),
     keepRecents: (paths: string[]) => ipcRenderer.sendSync("files:keep-recents", paths),
     reveal: (path: string) => ipcRenderer.sendSync("files:reveal", path),

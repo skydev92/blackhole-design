@@ -5,7 +5,9 @@ export type OutsideQuestion = { id: string; agent: AgentId; message: string; det
 
 export type OutsideWork = { id: string; agent: AgentId; folder: string | null; stopped: boolean };
 
-export type OutsideResult = { id: string; agent: AgentId; edit: AgentEdit };
+export type Did = "saved" | "updated" | "closed";
+
+export type OutsideResult = { id: string; agent: AgentId } & ({ edit: AgentEdit } | { did: Did; names: string[] });
 
 export type OutsideState = { questions: OutsideQuestion[]; work: OutsideWork[]; results: OutsideResult[] };
 
