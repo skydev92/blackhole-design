@@ -31,7 +31,7 @@ function Chip({ label, detail, picture }: Pick<Subject, "label" | "detail"> & { 
   return (
     <>
       {picture ? (
-        <img src={picture} alt="" className="size-6 shrink-0 rounded-[5px] object-cover" />
+        <img src={picture} alt="" className="size-6 shrink-0 rounded-[5px] bg-canvas object-contain" />
       ) : (
         <span className="grid size-6 shrink-0 place-items-center text-tertiary">
           <File size={14} strokeWidth={1.75} />

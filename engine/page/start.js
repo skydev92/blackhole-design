@@ -1,3 +1,5 @@
+import { showAsk } from "./ask.js";
+
 document.documentElement.dataset.started = "";
 
 const DECODED_SIDE = 2048;
@@ -35,9 +37,14 @@ async function call(method, params, bytes) {
   return { result: result && (await encode(result)), document };
 }
 
+let published = "";
+
 window.editorStateChanged = (json) => {
-  const { document, unsaved, home } = JSON.parse(json);
-  window.editorHost.publishState({ document, unsaved, home });
+  const { view, covered, drawing, board, floating, ...state } = JSON.parse(json);
+  const next = JSON.stringify(state);
+  if (next !== published) window.editorHost.publishState(state);
+  published = next;
+  showAsk({ ...state, view, covered, drawing, board, floating });
 };
 
 try {

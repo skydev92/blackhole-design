@@ -1,0 +1,52 @@
+#ask {
+  position: fixed;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 8px 0 10px;
+  border: 1px solid #ffffff24;
+  border-radius: 10px;
+  background: #1f1f1f;
+  box-shadow: 0 6px 20px #0000005c;
+  color: #ededed;
+  font:
+    500 13px / 1 system-ui,
+    sans-serif;
+  white-space: nowrap;
+  cursor: default;
+}
+
+#ask[hidden] {
+  display: none;
+}
+
+#ask:hover {
+  background: #2b2b2b;
+}
+
+#ask:focus-visible {
+  outline: 2px solid #ee5e47;
+}
+
+#ask svg {
+  flex: none;
+  color: #ff8b76;
+}
+
+#ask span {
+  overflow: hidden;
+  padding: 2px 0;
+  text-overflow: ellipsis;
+}
+
+#ask kbd {
+  flex: none;
+  padding: 3px 5px;
+  border-radius: 5px;
+  background: #ffffff1a;
+  color: #a8a8a8;
+  font:
+    500 11px / 1 system-ui,
+    sans-serif;
+}

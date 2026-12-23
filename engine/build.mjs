@@ -117,7 +117,7 @@ if (!fast) {
   run(process.execPath, [join(here, "..", "node_modules", "binaryen", "bin", "wasm-opt"), "-O2", "--all-features", wasm, "-o", wasm]);
 }
 
-const loader = '<script type="module" src="./start.js"></script>';
+const loader = '<link rel="stylesheet" href="./overlay.css" /><script type="module" src="./start.js"></script>';
 const page = readFileSync(join(source, "apps", "figcraft-web", "index.html"), "utf8");
 const trunkLink = /<link data-trunk rel="rust"[^>]*\/>/;
 if (!trunkLink.test(page)) throw new Error("The upstream page no longer has the expected Trunk link.");

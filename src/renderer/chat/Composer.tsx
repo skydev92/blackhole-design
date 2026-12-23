@@ -72,7 +72,7 @@ export function Composer() {
         <textarea
           ref={input}
           aria-label="Message"
-          placeholder="Ask for a change, or describe an image to create"
+          placeholder="Ask for a change, or describe what to design"
           value={draft.text}
           rows={2}
           onChange={(event) => chat.setText(event.target.value)}

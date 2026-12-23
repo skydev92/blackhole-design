@@ -5,10 +5,11 @@ use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::sync::{Arc, Weak};
 
 use base64::Engine as _;
+use figcraft_engine::board::is_board;
 use figcraft_engine::doc::geom::{Affine, Rect, Shape as _, Vec2, transform_rect_bbox};
 use figcraft_engine::doc::{Document, MaskType, Node, NodeId, NodeKind, Sizing};
 use figcraft_engine::params::id_of;
-use figcraft_engine::{DocState, all_commands};
+use figcraft_engine::{DocState, ToolId, all_commands};
 use figcraft_ui_egui::{FigApp, control};
 use serde_json::{Value, json};
 use wasm_bindgen::{JsCast as _, JsValue, closure::Closure};
@@ -17,6 +18,7 @@ const MAX_IMAGE_SIDE: f64 = 4096.0;
 const MAX_IMAGE_SCALE: f64 = 4.0;
 const MAX_LISTED: usize = 100;
 const MAX_DEPTH: u64 = 64;
+const RULER: f32 = 20.0;
 const EMPTY_PAGE: (f64, f64) = (960.0, 640.0);
 const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
 const CHANGED: &str = "the document changed";
@@ -569,8 +571,37 @@ fn layer(doc: &Document, id: NodeId) -> Option<Value> {
     Some(json!({"id": id, "name": node.name, "kind": node.kind.type_name(), "bounds": doc.world_bounds(id).map(area_of)}))
 }
 
+fn covered(app: &FigApp, ctx: &egui::Context, ds: &DocState) -> bool {
+    let ui = &app.ui;
+    let menu = ui.main_menu || ui.context_menu.is_some() || ui.tool_flyout.is_some() || ui.palette.is_some() || ui.picker.is_some() || egui::Popup::is_any_open(ctx);
+    let posed = ds.preview.is_some() || ds.text_preview.is_some() || ui.motion_open;
+    app.canvas_covered() || menu || posed || ui.preview.is_some() || ui.crop.is_some() || ds.view.ui_hidden || ds.text_edit.is_some() || busy(app) || ctx.input(|input| input.pointer.any_down())
+}
+
 fn area_of(bounds: Rect) -> [f64; 4] {
     [bounds.x0, bounds.y0, bounds.width(), bounds.height()]
+}
+
+fn help(canvas: egui::Rect, toolbar: f32) -> egui::Rect {
+    egui::Rect::from_min_max(egui::pos2(canvas.max.x - 48.0, canvas.max.y - toolbar - 48.0), egui::pos2(canvas.max.x - 16.0, canvas.max.y - 16.0))
+}
+
+fn draws(app: &FigApp, ds: &DocState) -> bool {
+    ds.vector_edit.is_some() || app.canvas.placing.is_some() || !matches!(app.session.tool.tool, ToolId::Move | ToolId::Hand)
+}
+
+fn floating(app: &FigApp, ctx: &egui::Context, bottom: f32, points: f64) -> Vec<[f64; 4]> {
+    let toast = app.ui.toast.is_some().then(|| egui::Id::unique("toast"));
+    let open = |layer: &egui::LayerId| Some(layer.id) == toast || !matches!(layer.order, egui::Order::Background | egui::Order::Tooltip);
+    let areas: Vec<_> = ctx.memory(|memory| memory.areas().visible_layer_ids().into_iter().filter(open).filter_map(|layer| memory.area_rect(layer.id)).collect());
+    let mut panels: Vec<_> = areas
+        .into_iter()
+        .chain([help(app.canvas.rect, bottom)])
+        .filter(|area| area.is_positive() && area.intersects(app.canvas.rect))
+        .map(|area| [area.min.x, area.min.y, area.max.x, area.max.y].map(|side| f64::from(side) * points))
+        .collect();
+    panels.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    panels
 }
 
 fn state(app: &FigApp, ctx: &egui::Context) -> Value {
@@ -583,9 +614,15 @@ fn state(app: &FigApp, ctx: &egui::Context) -> Value {
     let doc = ds.document_itself();
     let points = f64::from(ctx.zoom_factor());
     let canvas = app.canvas.rect;
+    let ruler = if ds.view.rulers_shown() { RULER } else { 0.0 };
+    let bottom = ds.view.bottom_inset as f32;
+    let clear = [canvas.min.x + ruler, canvas.min.y + ruler, canvas.max.x, canvas.max.y - bottom].map(|side| f64::from(side) * points);
     let canvas = [canvas.min.x, canvas.min.y, canvas.max.x, canvas.max.y].map(|side| f64::from(side) * points);
     exact(json!({
-        "covered": app.canvas_covered(),
+        "covered": covered(app, ctx, ds),
+        "drawing": draws(app, ds),
+        "board": is_board(doc),
+        "floating": floating(app, ctx, bottom, points),
         "unsaved": unsaved,
         "home": away(app) || ds.preview.is_some(),
         "view": {
@@ -593,6 +630,7 @@ fn state(app: &FigApp, ctx: &egui::Context) -> Value {
             "y": ds.view.cy,
             "zoom": ds.view.zoom * points,
             "canvas": canvas,
+            "clear": clear,
         },
         "document": {
             "key": key(ds),
