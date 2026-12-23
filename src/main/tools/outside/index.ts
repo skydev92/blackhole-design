@@ -55,6 +55,7 @@ export function serveOutside(
     .digest("hex");
   const connection = join(outsideDir(), "connection.json");
   const sessions = new Map<string, OutsideSession>();
+  const ended = new Set<string>();
   const grants = new Map<string, Grant>();
   const tokens = new Map<AgentId, string>();
   let entry: { server: Server; port: number } | undefined;
@@ -100,6 +101,7 @@ export function serveOutside(
 
   const run = async (agent: AgentId, call: Call, closed: AbortSignal) => {
     if (call.tools !== digest) return failed(UPDATED);
+    if (ended.has(`${agent} ${call.session}`)) return failed(DISCONNECTED);
     const session = sessionOf(agent, call);
     const signal = AbortSignal.any([closed, AbortSignal.timeout(Math.min(Number(call.wait) || 0, LONGEST_WAIT))]);
     while (!isReady()) {
@@ -109,8 +111,10 @@ export function serveOutside(
     if (closed.aborted || sessions.get(`${agent} ${call.session}`) !== session) return failed(DISCONNECTED);
     const { grant } = session;
     try {
-      await session.allow(signal);
-      if (call.name === "app_status") return await callTool(outsideTools(bridge, grant), call).finally(() => session.saw());
+      if (call.name === "app_status") {
+        await session.allow(signal);
+        return await callTool(outsideTools(bridge, grant), call).finally(() => session.saw());
+      }
       return await session.use(changes(call.name), signal, (turn) =>
         callTool(outsideTools(bridge, grant, turn, signal, call.thread), call),
       );
@@ -128,7 +132,10 @@ export function serveOutside(
     try {
       const call = readCall(await readJson(request));
       if (tokens.get(agent) !== token) return reply(response, 401);
-      if (call.end) leave(`${agent} ${call.session}`);
+      if (call.end) {
+        ended.add(`${agent} ${call.session}`);
+        leave(`${agent} ${call.session}`);
+      }
       const result = call.end ? {} : await run(agent, call, closed.signal);
       if (tokens.get(agent) !== token) return reply(response, 401);
       reply(response, 200, result);

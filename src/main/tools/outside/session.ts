@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
-import { join, relative } from "node:path";
+import { basename, join, relative } from "node:path";
 import type { AgentId } from "@shared/agent";
 import type { AgentEdit } from "@shared/chat";
 import { documentInFront, type EditorDocument, type OpenDocument } from "@shared/editor";
@@ -18,6 +18,7 @@ export const AGENT_NAMES: Record<AgentId, string> = { claude: "Claude Code", cod
 const WAITING =
   "The person has not answered yet. Tell them that Blackhole Design is asking for permission in its window, and call the tool again when they say that they answered.";
 const REFUSED = "The person did not allow this. Do not try again. Ask them what they want to do.";
+const MOVED = "The design changed while the app waited for the person. Call editor_context, then continue from there.";
 const STOPPED = "The person stopped you in Blackhole Design. Do not try again. Tell them what is done and what is left.";
 
 const JOB_ENDS_AFTER = 60_000;
@@ -45,10 +46,6 @@ export class Grant {
 
   worksOn(design: string) {
     this.designs.add(design);
-  }
-
-  gave(design: string) {
-    return this.designs.has(design);
   }
 
   covers({ key, path, blank }: Pick<OpenDocument, "key" | "path" | "blank">) {
@@ -85,6 +82,7 @@ export class OutsideSession implements Worker {
   private state: "idle" | "working" | "stopped" = "idle";
   private hidden = false;
   private running = 0;
+  private readings = 0;
   private changes = 0;
   private lastCall = 0;
   private quiet: NodeJS.Timeout | undefined;
@@ -101,6 +99,10 @@ export class OutsideSession implements Worker {
     return { id: this.id, agent: this.grant.agent, folder: this.grant.folder ?? null, stopped: this.state === "stopped" };
   }
 
+  private get place() {
+    return `${documentInFront(this.around.bridge.state)?.key} ${this.readings + (this.turn?.refreshes ?? 0)}`;
+  }
+
   async allow(signal: AbortSignal) {
     if (this.state === "stopped") {
       this.hidden = false;
@@ -111,7 +113,10 @@ export class OutsideSession implements Worker {
   }
 
   async use<T>(changes: boolean, signal: AbortSignal, run: (turn: EditTurn) => Promise<T>) {
+    const { place } = this;
+    await this.allow(signal);
     for (let design = this.unallowed(); design; design = this.unallowed()) await this.request(design.key, signal);
+    if (changes && place !== this.place) throw new Error(MOVED);
     if (changes) this.begin();
     clearTimeout(this.quiet);
     this.running += 1;
@@ -189,7 +194,8 @@ export class OutsideSession implements Worker {
   private finish() {
     clearTimeout(this.quiet);
     const { turn } = this;
-    this.seen = turn?.lastSeen;
+    if (turn) this.seen = turn.lastSeen;
+    this.readings += turn?.refreshes ?? 0;
     this.turn = undefined;
     this.changes = 0;
     this.state = "idle";
@@ -214,7 +220,10 @@ export class OutsideSession implements Worker {
     const { agent, folder } = this.grant;
     const files = folder === undefined ? "" : ` and the design files in ${short(folder)}`;
     const question = subject
-      ? { message: `${this.name} wants to use “${design?.name}”.`, detail: "It can then read and change this design." }
+      ? {
+          message: `${this.name}${folder === undefined ? "" : ` from ${basename(folder)}`} wants to use “${design?.name}”.`,
+          detail: "It can then read and change this design.",
+        }
       : {
           message: `${this.name} wants to use Blackhole Design.`,
           detail:
@@ -223,10 +232,8 @@ export class OutsideSession implements Worker {
               : `No design is open now. It can then read and change designs that you allow${files}.`,
         };
     const { signal } = this.open;
-    const isSettled = () => (subject ? this.grant.gave(subject) : this.grant.isGiven);
-    const allowed = await this.around.questions.ask({ agent, ...question }, signal, isSettled);
-    if (isSettled()) return;
-    if (allowed) this.grant.give(design?.blank ? undefined : design?.key);
+    if (await this.around.questions.ask(`${agent} ${folder} ${subject}`, { agent, ...question }, signal))
+      this.grant.give(design?.blank ? undefined : design?.key);
     else if (!signal.aborted) this.refused.add(subject);
   }
 

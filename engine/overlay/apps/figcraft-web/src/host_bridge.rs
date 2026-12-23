@@ -166,7 +166,9 @@ fn answer_next(app: &mut FigApp, ctx: &egui::Context) {
     } else {
         serde_json::from_str(&call.params).map_err(|e| e.to_string()).and_then(|params| answer(app, ctx, &call.method, params, &call.bytes))
     };
-    call.reply(result, &state(app, ctx).to_string());
+    let state = state(app, ctx).to_string();
+    publish(&state);
+    call.reply(result, &state);
     ctx.request_repaint();
 }
 
@@ -210,11 +212,14 @@ pub fn publish_state(app: &mut FigApp, ctx: &egui::Context) {
     }
     CLOSING.set(app.ui.quit);
     follow_pen(app);
-    let state = state(app, ctx).to_string();
+    publish(&state(app, ctx).to_string());
+}
+
+fn publish(state: &str) {
     let changed = LAST_STATE.with_borrow_mut(|last| {
         let changed = *last != state;
         if changed {
-            last.clone_from(&state);
+            state.clone_into(last);
         }
         changed
     });

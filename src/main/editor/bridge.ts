@@ -36,7 +36,6 @@ export class EditorBridge extends EventEmitter<{ state: [EditorState] }> {
       const waiting = this.pending.get(id);
       if (!waiting) return;
       this.pending.delete(id);
-      if (reply) this.follow(reply);
       waiting.resolve(reply ?? { error: "The editor sent an unreadable reply." });
     });
     const follow = (event: IpcMainEvent, change: Partial<EditorState>) => {
@@ -171,12 +170,6 @@ export class EditorBridge extends EventEmitter<{ state: [EditorState] }> {
       this.pending.set(id, { resolve, reject });
       contents.send("editor:call", id, method, params, bytes);
     });
-  }
-
-  private follow({ document, home }: EditorReply) {
-    if (document === undefined || home === undefined) return;
-    const next = { ...this.state, home, document: document ?? (home ? this.state.document : null) };
-    if (JSON.stringify([next.document, home]) !== JSON.stringify([this.state.document, this.state.home])) this.setState(next);
   }
 
   private setState(state: EditorState) {

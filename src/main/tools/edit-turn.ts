@@ -239,12 +239,18 @@ export class EditTurn {
     this.reports = reports;
     const cancel = () => void this.bridge.cancelEdits(this.turnId).catch(() => undefined);
     call?.addEventListener("abort", cancel, { once: true });
-    const reply = await work().finally(() => {
+    const isNew = (...known: (EditorDocument | null)[]) => reports.some((report) => !known.some((place) => isSamePlace(place, report)));
+    try {
+      const reply = await work();
+      if (reply.error !== STOPPED) return { ...reply, between: isNew(before, reply.document ?? null) };
+    } catch (error) {
+      this.outdated ||= isNew(before);
+      throw error;
+    } finally {
       call?.removeEventListener("abort", cancel);
       this.reports = undefined;
-    });
-    const between = reports.some((report) => ![before, reply.document ?? null].some((known) => isSamePlace(known, report)));
-    if (reply.error !== STOPPED) return { ...reply, between };
+    }
+    this.outdated ||= isNew(before);
     checkCall(call);
     throw new Error(ENDED);
   }
