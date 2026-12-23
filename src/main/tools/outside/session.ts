@@ -116,7 +116,11 @@ export class OutsideSession implements Worker {
     if (!this.grant.isGiven) await this.request("", signal);
   }
 
-  async use<T>(kind: "reads" | "changes" | "neither", signal: AbortSignal, run: (turn: EditTurn) => Promise<T>) {
+  async use<T extends { isError?: boolean }>(
+    kind: "reads" | "changes" | "neither",
+    signal: AbortSignal,
+    run: (turn: EditTurn) => Promise<T>,
+  ) {
     const changes = kind === "changes";
     if (changes && !this.hasRead && this.state !== "stopped") throw new Error(UNREAD);
     const { place } = this;
@@ -129,7 +133,7 @@ export class OutsideSession implements Worker {
     try {
       const result = await run(this.editing());
       if (this.open.signal.aborted) throw new Error(STOPPED);
-      if (kind === "reads") this.hasRead = true;
+      if (kind === "reads" && !result.isError && !signal.aborted) this.hasRead = true;
       return result;
     } finally {
       this.running -= 1;

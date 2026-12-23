@@ -13,8 +13,6 @@ export const outsideDir = () => join(app.getPath("userData"), "outside");
 
 const file = () => join(outsideDir(), "chat-apps.json");
 
-const MOST_STOPPED = 50;
-
 const texts = (value: unknown) => (Array.isArray(value) ? value.filter((text): text is string => typeof text === "string") : []);
 
 let current: ChatApps | undefined;
@@ -60,7 +58,7 @@ export function rememberStopped(id: AgentId, session: string, isStopped: boolean
   const access = chatApps()[id];
   if (!access || access.stopped.includes(session) === isStopped) return;
   const others = access.stopped.filter((known) => known !== session);
-  saveChatApps({ ...chatApps(), [id]: { ...access, stopped: isStopped ? [session, ...others].slice(0, MOST_STOPPED) : others } });
+  saveChatApps({ ...chatApps(), [id]: { ...access, stopped: isStopped ? [session, ...others] : others } });
 }
 
 export function workFolder(given: string) {
