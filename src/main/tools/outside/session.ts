@@ -102,7 +102,11 @@ export class OutsideSession implements Worker {
   }
 
   async allow(signal: AbortSignal) {
-    if (this.state === "stopped") throw new Error(STOPPED);
+    if (this.state === "stopped") {
+      this.hidden = false;
+      this.around.onChange();
+      throw new Error(STOPPED);
+    }
     if (!this.grant.isGiven) await this.request("", signal);
   }
 
@@ -124,7 +128,7 @@ export class OutsideSession implements Worker {
   saw() {
     const front = documentInFront(this.around.bridge.state);
     const reported = front && this.grant.covers(front) ? front : null;
-    if (this.turn) this.turn.saw(reported, !this.running);
+    if (this.turn) this.turn.saw(reported);
     else if (this.seen === undefined) this.seen = reported;
     else if (!isSamePlace(this.seen, reported)) this.seen = null;
     this.rest();

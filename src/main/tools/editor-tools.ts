@@ -65,7 +65,7 @@ export function editorTools(bridge: EditorBridge, current: EditTurn | undefined,
       inputSchema: { type: "object", properties: { layer: LAYER_ID } },
       run: async ({ layer }) => {
         const params = layer === undefined ? { outline: true, depth: OUTLINE_DEPTH } : { id: layer, depth: DETAIL_DEPTH };
-        const { result, document, unexpected } = await turn().context(params, layer === undefined);
+        const { result, document, unexpected } = await turn().context(params, layer === undefined, call);
         if (!document) return text("No design is open. Ask the person to open or create one.");
         const { name, page, revision, selected } = document;
         if (layer !== undefined) return text({ page, revision, selected, layer: result });

@@ -35,9 +35,9 @@ async function call(method, params, bytes) {
   const { result, error, state } = await window.editorCall(method, JSON.stringify(params), bytes ?? new Uint8Array());
   const { document: open, home } = JSON.parse(state);
   const document = home ? null : open;
-  if (error !== undefined) return { error, document };
-  if (typeof result === "string") return { result: JSON.parse(result), document };
-  return { result: result && (await encode(result)), document };
+  if (error !== undefined) return { error, document, home };
+  if (typeof result === "string") return { result: JSON.parse(result), document, home };
+  return { result: result && (await encode(result)), document, home };
 }
 
 let published = "";

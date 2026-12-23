@@ -109,7 +109,7 @@ export const FOCUSED = "Leave Focus view to mark an area.";
 export const STOPPED = "the reply was stopped";
 export const NOTHING_TO_SHOW = "there is nothing to show";
 
-export type EditorReply<T = unknown> = { result?: T; error?: string; document?: EditorDocument | null };
+export type EditorReply<T = unknown> = { result?: T; error?: string; document?: EditorDocument | null; home?: boolean };
 
 export type EditorServe = (method: string, params: object, bytes: Uint8Array | undefined) => Promise<EditorReply>;
 

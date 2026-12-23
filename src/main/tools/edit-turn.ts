@@ -62,6 +62,7 @@ export class EditTurn {
   private readonly changes = new Map<string, Changes>();
   private readonly placedIn = new Map<string, Map<string, Placement>>();
   private outdated = false;
+  private reports: (EditorDocument | null)[] | undefined;
   private closed = false;
   private calls = 0;
   refreshes = 0;
@@ -94,14 +95,16 @@ export class EditTurn {
     return this.outdated ? null : this.seen;
   }
 
-  saw(document: EditorDocument | null, alone: boolean) {
-    if (alone ? !isSamePlace(document, this.seen) : document?.key !== this.seen?.key) this.outdated = true;
+  saw(document: EditorDocument | null) {
+    if (this.reports) this.reports.push(document);
+    else if (!isSamePlace(document, this.seen)) this.outdated = true;
   }
 
-  context<T>(params: object, whole: boolean) {
+  context<T>(params: object, whole: boolean, call?: AbortSignal) {
     return this.enqueue(async () => {
       this.count();
       const { result, error, document = null } = await this.bridge.inspect<T>(params);
+      checkCall(call);
       if (document && this.permission?.covers(document) === false) throw new Error(OTHER_DESIGN);
       if (!this.permission && document && this.subject && document.key !== this.subject.key)
         throw new Error(
@@ -112,7 +115,7 @@ export class EditTurn {
       if (!whole && (moved || this.outdated)) throw this.changed(document);
       if (document && (error !== undefined || !result)) throw new Error(error ?? "There is no such layer.");
       const unexpected = moved && !this.outdated;
-      if (moved) this.refreshes += 1;
+      if (moved || this.outdated) this.refreshes += 1;
       this.seen = document;
       this.outdated = false;
       return { result, document, unexpected };
@@ -221,20 +224,27 @@ export class EditTurn {
       const before = this.seen;
       if (!before && documentInFront(this.bridge.state)) throw this.changed();
       if (!before) throw new Error("No design is open. Ask the person to open or create one.");
-      const { result, error, document } = await this.dispatch(() => work(before), call);
+      const { result, error, document, between } = await this.dispatch(before, () => work(before), call);
       if (error === DOCUMENT_CHANGED || !document) throw this.changed(document);
       this.seen = document;
+      if (between) this.outdated = true;
       if (document.key === before.key && document.revision !== before.revision) this.record(before, document);
       if (error !== undefined) throw new Error(error);
       return result as T;
     });
   }
 
-  private async dispatch<T>(work: () => Promise<EditorReply<T>>, call?: AbortSignal) {
+  private async dispatch<T>(before: EditorDocument | null, work: () => Promise<EditorReply<T>>, call?: AbortSignal) {
+    const reports: (EditorDocument | null)[] = [];
+    this.reports = reports;
     const cancel = () => void this.bridge.cancelEdits(this.turnId).catch(() => undefined);
     call?.addEventListener("abort", cancel, { once: true });
-    const reply = await work().finally(() => call?.removeEventListener("abort", cancel));
-    if (reply.error !== STOPPED) return reply;
+    const reply = await work().finally(() => {
+      call?.removeEventListener("abort", cancel);
+      this.reports = undefined;
+    });
+    const between = reports.some((report) => ![before, reply.document ?? null].some((known) => isSamePlace(known, report)));
+    if (reply.error !== STOPPED) return { ...reply, between };
     checkCall(call);
     throw new Error(ENDED);
   }
