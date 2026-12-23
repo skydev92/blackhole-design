@@ -111,7 +111,7 @@ fn main() {
                 calls.start(id);
                 let (app, calls, id, params, listed) = (app.clone(), calls.clone(), id.clone(), params.clone(), listed.clone());
                 thread::spawn(move || {
-                    let request = json!({"tools": listed, "name": params["name"], "arguments": params["arguments"]});
+                    let request = json!({"tools": listed, "name": params["name"], "arguments": params["arguments"], "thread": params["_meta"]["threadId"]});
                     let result = app.call(request, |stream| calls.attach(&id, stream));
                     if calls.finish(&id) {
                         let failed = |message: String| json!({"isError": true, "content": [{"type": "text", "text": message}]});

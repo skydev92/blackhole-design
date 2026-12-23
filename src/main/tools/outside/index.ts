@@ -15,7 +15,16 @@ import { Questions } from "./questions";
 import { Grant, OutsideSession } from "./session";
 import { changes, INSTRUCTIONS, outsideTools } from "./tools";
 
-type Call = { session: string; folder: string; end?: boolean; tools?: unknown; wait?: number; name?: unknown; arguments?: unknown };
+type Call = {
+  session: string;
+  folder: string;
+  end?: boolean;
+  tools?: unknown;
+  wait?: number;
+  name?: unknown;
+  arguments?: unknown;
+  thread?: unknown;
+};
 
 const LOOK_AGAIN = 50;
 const LONGEST_WAIT = 45_000;
@@ -102,7 +111,9 @@ export function serveOutside(
     try {
       await session.allow(signal);
       if (call.name === "app_status") return await callTool(outsideTools(bridge, grant), call).finally(() => session.saw());
-      return await session.use(changes(call.name), signal, (turn) => callTool(outsideTools(bridge, grant, turn, signal), call));
+      return await session.use(changes(call.name), signal, (turn) =>
+        callTool(outsideTools(bridge, grant, turn, signal, call.thread), call),
+      );
     } catch (error) {
       return failed((error as Error).message);
     }

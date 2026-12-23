@@ -51,6 +51,9 @@ const changedSince = (document: EditorDocument | null | undefined) =>
     `The person changed the design or the selection while you were working. ${document ? `The design is now at revision ${document.revision}. ` : ""}Call editor_context without a layer, then continue from there.`,
   );
 
+export const isSamePlace = (one: EditorDocument | null, other: EditorDocument | null) =>
+  JSON.stringify(one?.position) === JSON.stringify(other?.position);
+
 export function checkCall(call: AbortSignal | undefined) {
   if (call?.aborted) throw new Error(GIVEN_UP);
 }
@@ -88,7 +91,11 @@ export class EditTurn {
   }
 
   get lastSeen() {
-    return this.seen;
+    return this.outdated ? null : this.seen;
+  }
+
+  saw(document: EditorDocument | null, alone: boolean) {
+    if (alone ? !isSamePlace(document, this.seen) : document?.key !== this.seen?.key) this.outdated = true;
   }
 
   context<T>(params: object, whole: boolean) {
@@ -101,7 +108,7 @@ export class EditTurn {
           `The person switched to another design. This reply is about ${this.subject.name}. Stop, and ask the person to go back to it.`,
         );
       this.subject ??= document;
-      const moved = JSON.stringify(document?.position) !== JSON.stringify(this.seen?.position);
+      const moved = !isSamePlace(document, this.seen);
       if (!whole && (moved || this.outdated)) throw this.changed(document);
       if (document && (error !== undefined || !result)) throw new Error(error ?? "There is no such layer.");
       const unexpected = moved && !this.outdated;
@@ -212,15 +219,24 @@ export class EditTurn {
       this.checkCurrent();
       if (refreshes !== this.refreshes) throw changedSince(this.seen);
       const before = this.seen;
+      if (!before && documentInFront(this.bridge.state)) throw this.changed();
       if (!before) throw new Error("No design is open. Ask the person to open or create one.");
-      const { result, error, document } = await work(before);
-      if (error === STOPPED) throw new Error(ENDED);
+      const { result, error, document } = await this.dispatch(() => work(before), call);
       if (error === DOCUMENT_CHANGED || !document) throw this.changed(document);
       this.seen = document;
       if (document.key === before.key && document.revision !== before.revision) this.record(before, document);
       if (error !== undefined) throw new Error(error);
       return result as T;
     });
+  }
+
+  private async dispatch<T>(work: () => Promise<EditorReply<T>>, call?: AbortSignal) {
+    const cancel = () => void this.bridge.cancelEdits(this.turnId).catch(() => undefined);
+    call?.addEventListener("abort", cancel, { once: true });
+    const reply = await work().finally(() => call?.removeEventListener("abort", cancel));
+    if (reply.error !== STOPPED) return reply;
+    checkCall(call);
+    throw new Error(ENDED);
   }
 
   stop() {
@@ -281,6 +297,7 @@ export class EditTurn {
   }
 
   private checkCurrent() {
+    if (this.seen && this.permission?.covers(this.seen) === false) throw new Error(OTHER_DESIGN);
     if (this.outdated) throw this.changed();
   }
 

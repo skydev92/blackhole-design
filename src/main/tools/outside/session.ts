@@ -9,7 +9,7 @@ import { saveFile } from "../../chat/store";
 import type { EditorBridge } from "../../editor/bridge";
 import { isInside } from "../../files/disk";
 import type { Desk, Worker } from "../desk";
-import { EditTurn } from "../edit-turn";
+import { EditTurn, isSamePlace } from "../edit-turn";
 import { chatApps, isWithin, rememberFolder } from "./access";
 import type { Questions } from "./questions";
 
@@ -117,14 +117,24 @@ export class OutsideSession implements Worker {
       return result;
     } finally {
       this.running -= 1;
-      this.lastCall = Date.now();
-      if (!this.running && this.changes >= MOST_CHANGES) this.finish();
-      else if (!this.running && this.state === "working") this.quiet = setTimeout(() => this.finish(), JOB_ENDS_AFTER);
+      this.rest();
     }
   }
 
   saw() {
-    if (!this.turn && this.seen === undefined) this.seen = documentInFront(this.around.bridge.state);
+    const front = documentInFront(this.around.bridge.state);
+    const reported = front && this.grant.covers(front) ? front : null;
+    if (this.turn) this.turn.saw(reported, !this.running);
+    else if (this.seen === undefined) this.seen = reported;
+    else if (!isSamePlace(this.seen, reported)) this.seen = null;
+    this.rest();
+  }
+
+  private rest() {
+    this.lastCall = Date.now();
+    clearTimeout(this.quiet);
+    if (!this.running && this.changes >= MOST_CHANGES) this.finish();
+    else if (!this.running && this.state === "working") this.quiet = setTimeout(() => this.finish(), JOB_ENDS_AFTER);
   }
 
   yields() {

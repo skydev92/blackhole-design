@@ -18,7 +18,7 @@ const READING = ["app_status", "editor_context", "editor_look", "editor_find_com
 const READS_FILES = ["variable.suggest"];
 
 const PLACE = [
-  "Put a picture into the design. `image` is the path of a PNG, JPEG, WebP or GIF file in the folder that this chat works in. Codex can also give the path of a picture that it created.",
+  "Put a picture into the design. `image` is the path of a PNG, JPEG, WebP or GIF file in the folder that this chat works in. Codex can also give the path of a picture that it created in this chat.",
   "With `layer`, the picture replaces the one in that layer and keeps its crop. A layer without a picture gets one that fills it.",
   "Without `layer`, it becomes a new layer that fills the `area` you give. app_status tells the area that the person marked. If you place a picture there again, it takes the place of the first one.",
 ].join("\n");
@@ -46,22 +46,22 @@ const statusTool = (bridge: EditorBridge, grant: Grant | undefined): Tool => ({
   },
 });
 
-const placeTool = (tool: Tool, grant: Grant | undefined, turn: EditTurn | undefined): Tool => ({
+const placeTool = (tool: Tool, grant: Grant | undefined, turn: EditTurn | undefined, thread: unknown): Tool => ({
   ...tool,
   description: PLACE,
   run: async (input) => {
     if (!grant || !turn) throw new Error("No chat is connected.");
     const image = randomUUID();
-    turn.addImage(image, await readPicture(grant, String(input.image ?? "")));
+    turn.addImage(image, await readPicture(grant, String(input.image ?? ""), thread));
     return tool.run({ ...input, image }).finally(() => turn.dropImage(image));
   },
 });
 
 export const changes = (name: unknown) => !READING.includes(String(name));
 
-export function outsideTools(bridge: EditorBridge, grant?: Grant, turn?: EditTurn, call?: AbortSignal): Tool[] {
+export function outsideTools(bridge: EditorBridge, grant?: Grant, turn?: EditTurn, call?: AbortSignal, thread?: unknown): Tool[] {
   const editor = editorTools(bridge, turn, (id) => isAllowed(id) && !READS_FILES.includes(id), call);
-  const tools = editor.map((tool) => (tool.name === "editor_place_image" ? placeTool(tool, grant, turn) : tool));
+  const tools = editor.map((tool) => (tool.name === "editor_place_image" ? placeTool(tool, grant, turn, thread) : tool));
   return [statusTool(bridge, grant), ...tools].map((tool) => ({
     ...tool,
     annotations: { readOnlyHint: !changes(tool.name), destructiveHint: false, openWorldHint: false },
