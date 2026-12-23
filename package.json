@@ -1,0 +1,57 @@
+{
+  "name": "blackhole-photo",
+  "productName": "Blackhole Photo",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Photo editor with an AI agent",
+  "author": "skydev92",
+  "license": "MIT",
+  "type": "module",
+  "main": "out/main/index.js",
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "engine": "node engine/build.mjs",
+    "dev": "electron-vite dev",
+    "build": "pnpm typecheck && electron-vite build",
+    "start": "electron-vite preview",
+    "package": "node -e \"fs.accessSync('engine/dist/manifest.json')\" && pnpm build && electron-builder",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "format": "biome check --write ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.6",
+    "@fontsource-variable/inter": "^5.3.0",
+    "@fontsource-variable/jetbrains-mono": "^5.3.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.1.8",
+    "@types/react-dom": "^19.1.6",
+    "@vitejs/plugin-react": "^5.0.0",
+    "binaryen": "^125.0.0",
+    "clsx": "^2.1.1",
+    "electron": "45.4.1",
+    "electron-builder": "26.18.0",
+    "electron-updater": "^6.8.11",
+    "electron-vite": "^5.0.0",
+    "lucide-react": "^1.72.0",
+    "pdfjs-dist": "^5.7.284",
+    "playwright-core": "1.63.0",
+    "radix-ui": "^1.9.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "4.0.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "~6.0.3",
+    "vite": "^7.3.8",
+    "zustand": "^5.1.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "electron",
+      "esbuild",
+      "@biomejs/biome"
+    ]
+  }
+}

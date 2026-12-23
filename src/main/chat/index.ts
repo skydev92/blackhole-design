@@ -1,0 +1,126 @@
+import { randomUUID } from "node:crypto";
+import { copyFile, readFile } from "node:fs/promises";
+import { extname } from "node:path";
+import type { AgentEvent } from "@shared/agent";
+import type { Attachment, ChatEvent, ChatTurn, ContextRequest, Conversation, MessageContext } from "@shared/chat";
+import type { EditorDocument } from "@shared/editor";
+import { type BrowserWindow, dialog, ipcMain } from "electron";
+import { Agents } from "../agents";
+import type { EditorBridge } from "../editor/bridge";
+import { EditTurn } from "../tools/edit-turn";
+import { codexOffer, editorTools } from "../tools/editor-tools";
+import { startToolServer } from "../tools/server";
+import { attach, attachedImages, composeInput } from "./attachments";
+import { captureContext, settle } from "./context";
+import {
+  conversationFile,
+  listConversations,
+  loadConversation,
+  removeConversation,
+  removeFiles,
+  saveConversation,
+  saveFile,
+  serveConversationFiles,
+  sweepFiles,
+} from "./store";
+
+export function serveChat(window: BrowserWindow, bridge: EditorBridge, publish: (turnId: string, event: ChatEvent) => void) {
+  let current: EditTurn | undefined;
+  let capture: AbortController | undefined;
+  let captured = new Map<string, EditorDocument>();
+  const tools = (path: string) => {
+    const editing = editorTools(bridge, current);
+    return path === "/claude" ? [...editing, codexOffer(current)] : editing;
+  };
+  const agents = new Agents(startToolServer(tools));
+  serveConversationFiles();
+  const swept = sweepFiles();
+
+  const keepImage = async (conversationId: string, path: string) => {
+    const file = `${randomUUID()}${extname(path)}`;
+    await saveFile(conversationId, file, await readFile(path));
+    return file;
+  };
+
+  const reply = async (turn: ChatTurn, edits: EditTurn) => {
+    let queue = Promise.resolve();
+    let created = 0;
+    const send = (event: ChatEvent) => publish(turn.turnId, event);
+    const deliver = async (event: AgentEvent) => {
+      if (event.type === "image") {
+        try {
+          return send({ ...event, path: await keepImage(turn.conversationId, event.path) });
+        } catch (error) {
+          const text = `An image was created but could not be kept. ${(error as Error).message}`;
+          return send({ type: "message", messageId: `${event.imageId}-error`, text });
+        }
+      }
+      if (event.type === "end") {
+        for (const edit of await edits.finish()) send({ type: "edit", edit });
+        if (edits.codexRequest) send({ type: "offer", request: edits.codexRequest });
+      }
+      send(event);
+    };
+    const { turnId, agent, sessionId, model } = turn;
+    await agents.run({ turnId, agent, sessionId, model, input: composeInput(turn) }, (event) => {
+      if (event.type === "image") edits.addImage(`created-${++created}`, event.path);
+      queue = queue.then(() => deliver(event));
+    });
+    await queue;
+  };
+
+  const start = async (turn: ChatTurn) => {
+    if (current)
+      return publish(turn.turnId, { type: "end", outcome: "failed", reason: "other", message: "Another chat is still working." });
+    current = new EditTurn(
+      turn.turnId,
+      bridge,
+      attachedImages(turn),
+      captured.get(turn.context?.file ?? "") ?? bridge.state.document,
+      async (png) => {
+        const file = `${randomUUID()}.png`;
+        await saveFile(turn.conversationId, file, png);
+        return file;
+      },
+    );
+    await reply(turn, current).finally(() => {
+      current = undefined;
+    });
+  };
+
+  ipcMain.handle("chat:list", listConversations);
+  ipcMain.handle("chat:load", (_event, id: string) => loadConversation(id));
+  ipcMain.handle("chat:save", (_event, conversation: Conversation) => saveConversation(conversation));
+  ipcMain.handle("chat:remove", (_event, id: string) => removeConversation(id));
+  ipcMain.handle("chat:attach", async (_event, id: string, name: string, bytes: Uint8Array, pages: Uint8Array[]) => {
+    await swept;
+    return attach(id, name, bytes, pages, bridge);
+  });
+  ipcMain.handle("chat:discard", (_event, id: string, { file, agentFiles }: Attachment) => removeFiles(id, [file, ...agentFiles]));
+  ipcMain.handle("chat:capture-context", async (_event, id: string, about: ContextRequest) => {
+    capture?.abort();
+    capture = new AbortController();
+    const { signal } = capture;
+    await swept;
+    const document = await settle(bridge, about, signal);
+    const context = await captureContext(id, bridge, document, signal);
+    captured = new Map([[context.file, document]]);
+    return context;
+  });
+  ipcMain.handle("chat:show-context", async (_event, context: MessageContext) => void (await settle(bridge, context)));
+  ipcMain.on("chat:cancel-capture", () => capture?.abort());
+  ipcMain.handle("chat:open-image", async (_event, id: string, file: string) => {
+    await bridge.open("Created image.png", await readFile(conversationFile(id, file)));
+  });
+  ipcMain.handle("chat:save-image", async (_event, id: string, file: string) => {
+    const { filePath } = await dialog.showSaveDialog(window, { defaultPath: `Created image${extname(file)}` });
+    if (filePath) await copyFile(conversationFile(id, file), filePath);
+  });
+  ipcMain.on("chat:send", (_event, turn: ChatTurn) => void start(turn));
+  ipcMain.on("chat:stop", (_event, turnId: string) => {
+    if (current?.turnId === turnId) current.close();
+    agents.stop(turnId);
+  });
+
+  return agents;
+}

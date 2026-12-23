@@ -1,0 +1,67 @@
+import type { AgentApi } from "@shared/agent";
+import type { ChatApi } from "@shared/chat";
+import type { EditorApi } from "@shared/editor";
+import type { ShellApi } from "@shared/shell";
+import { contextBridge, type IpcRendererEvent, ipcRenderer } from "electron";
+
+function subscribe<T extends unknown[]>(channel: string, listener: (...args: T) => void) {
+  const handler = (_event: IpcRendererEvent, ...args: unknown[]) => listener(...(args as T));
+  ipcRenderer.on(channel, handler);
+  return () => {
+    ipcRenderer.off(channel, handler);
+  };
+}
+
+const api: ShellApi = {
+  platform: process.platform,
+  version: ipcRenderer.sendSync("shell:version"),
+  getPreferences: () => ipcRenderer.invoke("preferences:get"),
+  setPreferences: (change) => ipcRenderer.send("preferences:set", change),
+  onOpenSettings: (listener) => subscribe("settings:open", listener),
+  onFocus: (listener) => subscribe("shell:focus", listener),
+  showLicences: () => ipcRenderer.send("shell:licences"),
+  getLayout: () => ipcRenderer.invoke("layout:get"),
+  setLayout: (layout) => ipcRenderer.send("layout:set", layout),
+  setEditorBounds: (bounds) => ipcRenderer.send("editor:bounds", bounds),
+  getEditorStatus: () => ipcRenderer.invoke("editor:status"),
+  onEditorStatus: (listener) => subscribe("editor:status", listener),
+  onToggleChat: (listener) => subscribe("chat:toggle", listener),
+  restartEditor: () => ipcRenderer.send("editor:restart"),
+};
+
+const agents: AgentApi = {
+  probe: (agent) => ipcRenderer.invoke("agent:probe", agent),
+  connect: (agent, step) => ipcRenderer.invoke("agent:connect", agent, step),
+};
+
+const chat: ChatApi = {
+  list: () => ipcRenderer.invoke("chat:list"),
+  load: (id) => ipcRenderer.invoke("chat:load", id),
+  save: (conversation) => ipcRenderer.invoke("chat:save", conversation),
+  remove: (id) => ipcRenderer.invoke("chat:remove", id),
+  attach: (conversationId, name, bytes, pdfPages) => ipcRenderer.invoke("chat:attach", conversationId, name, bytes, pdfPages),
+  discard: (conversationId, attachment) => ipcRenderer.invoke("chat:discard", conversationId, attachment),
+  captureContext: (conversationId, about) => ipcRenderer.invoke("chat:capture-context", conversationId, about),
+  cancelCapture: () => ipcRenderer.send("chat:cancel-capture"),
+  showContext: (context) => ipcRenderer.invoke("chat:show-context", context),
+  saveImage: (conversationId, file) => ipcRenderer.invoke("chat:save-image", conversationId, file),
+  openImage: (conversationId, file) => ipcRenderer.invoke("chat:open-image", conversationId, file),
+  onAsk: (listener) => subscribe("chat:ask", listener),
+  onFocus: (listener) => subscribe("chat:focus", listener),
+  send: (turn) => ipcRenderer.send("chat:send", turn),
+  stop: (turnId) => ipcRenderer.send("chat:stop", turnId),
+  onEvent: (listener) => subscribe("chat:event", listener),
+};
+
+const editor: EditorApi = {
+  getState: () => ipcRenderer.invoke("editor:get-state"),
+  onState: (listener) => subscribe("editor:state-changed", listener),
+  thumbnail: () => ipcRenderer.invoke("editor:thumbnail"),
+  selectLayer: (documentKey, layer) => ipcRenderer.invoke("editor:select-layer", documentKey, layer),
+  goToHistoryState: (documentKey, from, to) => ipcRenderer.invoke("editor:go-to", documentKey, from, to),
+};
+
+contextBridge.exposeInMainWorld("editor", editor);
+contextBridge.exposeInMainWorld("shell", api);
+contextBridge.exposeInMainWorld("agents", agents);
+contextBridge.exposeInMainWorld("chat", chat);
