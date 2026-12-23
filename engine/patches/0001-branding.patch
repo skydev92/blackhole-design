@@ -436,6 +436,34 @@ index a503ea02..8c35de9c 100644
          id: None,
          label: tr(label).into(),
          keys: vec![tr(if platform == Platform::Mac { mac } else { other }).to_string()],
+diff --git a/crates/ui-egui/src/present/chrome.rs b/crates/ui-egui/src/present/chrome.rs
+index 10257f86..eaa9393f 100644
+--- a/crates/ui-egui/src/present/chrome.rs
++++ b/crates/ui-egui/src/present/chrome.rs
+@@ -256,11 +256,11 @@ fn full(app: &mut FigApp, ui: &mut Ui, pres: &mut Presenter, host: Host) -> Opti
+     // anything draws, and left to a comment being typed.
+     let close_key = !typing && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::W));
+     // Cmd/Ctrl+\ hides and shows the bars, as it hides and shows the editor's UI.
+-    if !typing && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Backslash)) {
++    if !typing && ctx.input_mut(|i| !i.modifiers.alt && i.consume_key(egui::Modifiers::COMMAND, egui::Key::Backslash)) {
+         action = Some(BarAction::HideUi);
+     }
+     // Cmd/Ctrl+L copies a link to the prototype from the frame on screen.
+-    if !typing && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::L)) {
++    if cfg!(not(target_arch = "wasm32")) && !typing && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::L)) {
+         app.clipboard_set_text(&figcraft_engine::cmd::proto::present_link(pres.current));
+         app.toast(tr("Link copied"));
+     }
+@@ -1022,7 +1022,8 @@ pub fn pane_id() -> Id {
+ /// text field has the keyboard (`chrome.keys`). Read before the prototype takes the keys, and
+ /// gives the frame on screen as the key is pressed (the prototype can move on in the same frame).
+ fn pane_link_key(ui: &Ui, p: &Presenter, rect: Rect, chrome: Chrome, windowed: bool) -> Option<NodeId> {
+-    let pressed = chrome.keys
++    let pressed = cfg!(not(target_arch = "wasm32"))
++        && chrome.keys
+         && p.link_notice.is_none()
+         && (windowed || ui.rect_contains_pointer(rect))
+         && p.doc.as_ref().is_some_and(|d| d.contains(p.current))
 diff --git a/crates/ui-egui/src/services.rs b/crates/ui-egui/src/services.rs
 index 1f35da12..e3b1437f 100644
 --- a/crates/ui-egui/src/services.rs
