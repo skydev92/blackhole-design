@@ -40,9 +40,9 @@ export function serveOutside(window: BrowserWindow, bridge: EditorBridge, isRead
   let entry: { server: Server; port: number } | undefined;
   let questions: Promise<unknown> = Promise.resolve();
 
-  const ask: Ask = ({ message, detail }, signal) => {
+  const ask: Ask = ({ message, detail }, signal, isSettled) => {
     const answer = questions.then(async () => {
-      if (signal.aborted) return false;
+      if (signal.aborted || isSettled()) return false;
       if (!window.isFocused()) window.flashFrame(true);
       const buttons = ["Allow", "Don’t Allow"];
       const { response } = await dialog.showMessageBox(window, {
@@ -103,6 +103,7 @@ export function serveOutside(window: BrowserWindow, bridge: EditorBridge, isRead
     response.on("close", () => closed.abort());
     try {
       const call = readCall(await readJson(request));
+      if (tokens.get(agent) !== token) return reply(response, 401);
       if (call.end) leave(`${agent} ${call.session}`);
       const result = call.end ? {} : await run(agent, call, closed.signal);
       if (tokens.get(agent) !== token) return reply(response, 401);

@@ -25,7 +25,7 @@ export const INSTRUCTIONS = [
 ].join("\n");
 
 export type Question = { message: string; detail: string };
-export type Ask = (question: Question, signal: AbortSignal) => Promise<boolean>;
+export type Ask = (question: Question, signal: AbortSignal, isSettled: () => boolean) => Promise<boolean>;
 
 export class Grant {
   private readonly designs = new Set<string>();
@@ -37,13 +37,17 @@ export class Grant {
   ) {}
 
   get isGiven() {
-    return this.allowed || (this.folder !== undefined && chatApps()[this.agent]?.folders.includes(this.folder));
+    return this.allowed || (this.folder !== undefined && chatApps()[this.agent]?.folders.includes(this.folder) === true);
   }
 
   give(design: string | undefined) {
     this.allowed = true;
     if (this.folder !== undefined) rememberFolder(this.agent, this.folder);
     if (design !== undefined) this.designs.add(design);
+  }
+
+  gave(design: string) {
+    return this.designs.has(design);
   }
 
   covers({ key, path, blank }: Pick<OpenDocument, "key" | "path" | "blank">) {
@@ -115,7 +119,10 @@ export class OutsideSession {
               ? `It can then read the open design “${design.name}”${files}.`
               : `No design is open now. It can then read designs that you allow${files}.`,
         };
-    if (await this.ask(question, this.ended.signal)) this.grant.give(design?.blank ? undefined : design?.key);
+    const isSettled = () => (subject ? this.grant.gave(subject) : this.grant.isGiven);
+    const allowed = await this.ask(question, this.ended.signal, isSettled);
+    if (isSettled()) return;
+    if (allowed) this.grant.give(design?.blank ? undefined : design?.key);
     else if (!this.ended.signal.aborted) this.refused.add(subject);
   }
 

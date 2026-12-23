@@ -655,9 +655,11 @@ fn blank(ds: &DocState) -> bool {
     for id in fresh.pages.clone() {
         let (Some(page), Some(own)) = (fresh.node_mut(id), doc.node(id)) else { continue };
         page.guid = own.guid;
-        if let (NodeKind::Page { background, .. }, NodeKind::Page { background: chosen, .. }) = (&mut page.kind, &own.kind)
-            && (if is_board(doc) { *chosen == BOARD_PAGE } else { [Color::DEFAULT_PAGE, Color::DARK_PAGE].contains(chosen) })
-        {
+        if let (NodeKind::Page { background, .. }, NodeKind::Page { background: chosen, .. }) = (&mut page.kind, &own.kind) {
+            let usual = if is_board(doc) { *chosen == BOARD_PAGE } else { [Color::DEFAULT_PAGE, Color::DARK_PAGE].contains(chosen) };
+            if !usual {
+                return false;
+            }
             background.clone_from(chosen);
         }
     }
