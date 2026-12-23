@@ -64,10 +64,10 @@ export function designTools(bridge: EditorBridge, current?: OutsideCall): Tool[]
     return { design, documents };
   };
   const permitted = async (given: unknown, withMain: boolean, branch: unknown) => {
-    const { key: wantedKey } = (await find(given)).design;
+    const found = await find(given);
+    const { key: wantedKey } = found.design;
     let allowed = "";
-    for (;;) {
-      const documents = await bridge.documents();
+    for (let { documents } = found; ; documents = await bridge.documents()) {
       const design = documents.find(({ key }) => key === wantedKey);
       if (!design) throw new Error(NO_DESIGN);
       const main = withMain ? documents.find(({ key }) => key === design.main) : undefined;
@@ -282,7 +282,7 @@ export function designTools(bridge: EditorBridge, current?: OutsideCall): Tool[]
     {
       name: "design_save",
       description:
-        "Save a design as a .figcraft file in the folder of this chat. `path` is needed the first time. When the person wants a version, use design_history with `save_version`, which keeps it inside the design. Before it replaces a file that this chat did not make, the app asks the person.",
+        "Save a design as a .figcraft file in the folder of this chat. `path` is needed the first time, and for a design whose file is outside that folder. When the person wants a version, use design_history with `save_version`, which keeps it inside the design. Replace a file that this chat did not make only when the person wants that.",
       inputSchema: { type: "object", properties: { design: DESIGN, path: { type: "string" } } },
       run: async ({ design: given, path: wanted }) => {
         const { turn, files, name } = call();
@@ -291,7 +291,7 @@ export function designTools(bridge: EditorBridge, current?: OutsideCall): Tool[]
         if (wanted === undefined && !own) throw new Error("This design has no file yet. Give a `path` that ends in .figcraft.");
         const path = wanted === undefined ? (own as string) : files.pathOf(wanted);
         if (endingOf(path) !== "figcraft") throw new Error("A design is saved as .figcraft. Use design_export for other formats.");
-        const { family, familyNow, agreed } = await settled(design, "family", (agree) => files.mayWrite(path, agree, name, own));
+        const { family, familyNow, agreed } = await settled(design, "family", (agree) => files.mayWrite(path, agree, name));
         const { result } = await run<{ path: string }>(
           "file.save",
           { path: forEditor(path), overwrite: true },
@@ -311,7 +311,7 @@ export function designTools(bridge: EditorBridge, current?: OutsideCall): Tool[]
       description: [
         "Write the design, a page, or `layers` to a file in the folder of this chat. `path` needs the ending of the format, or is a folder for the formats that write several files. Without `layers`, it takes the selected layers, or else the page.",
         `Formats: ${EXPORT_HELP}.`,
-        '`options` are the other parameters of the format, such as {scale: 2}, {size: "512w"}, {quality: 80}, {svgOutlineText: false}, {pdfQuality: "high"}, {collections: [...]}. Before it replaces a file that this chat did not make, the app asks the person.',
+        '`options` are the other parameters of the format, such as {scale: 2}, {size: "512w"}, {quality: 80}, {svgOutlineText: false}, {pdfQuality: "high"}, {collections: [...]}. Replace a file that this chat did not make only when the person wants that.',
       ].join("\n"),
       inputSchema: {
         type: "object",
@@ -344,7 +344,7 @@ export function designTools(bridge: EditorBridge, current?: OutsideCall): Tool[]
     {
       name: "design_close",
       description:
-        "Close a design. A design with unsaved changes stays open unless you give `discard: true` and the person agrees in the app. Save it first when the work should stay.",
+        "Close a design. A design with unsaved changes stays open unless you give `discard: true`, and that work is then lost. Give it only when the person asked to throw the work away. Otherwise save first.",
       inputSchema: { type: "object", properties: { design: DESIGN, discard: { type: "boolean" } } },
       run: async ({ design: given, discard }) => {
         const { turn, signal, permit, agree, name, note } = call();

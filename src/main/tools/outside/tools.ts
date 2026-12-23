@@ -12,7 +12,7 @@ export const INSTRUCTIONS = [
   "These tools read, change and see the design that is open in Blackhole Design, a design editor on this computer.",
   "Call app_status first. It opens the app when it is closed, and says which design is in front, what the person selected and which area they marked. Then read the design with editor_context, change it with editor_run and check it once with editor_look.",
   "design_open, design_save, design_export, design_history and design_close work with whole designs and files. app_show moves the person's view.",
-  "The person allows this chat in the app's own window, and can stop you there. When a tool says that it waits for the person, tell them and stop.",
+  "The person can stop you in the app's own window, and may have chosen that the app asks them before you work. When a tool says that it waits for the person, tell them and stop.",
 ].join("\n");
 
 const READING = ["app_status", "editor_context", "editor_look", "editor_find_commands"];

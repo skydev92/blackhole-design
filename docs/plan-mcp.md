@@ -9,12 +9,12 @@ After this work, people can use Blackhole Design in two ways:
 
 The work is four pull requests, in this order: BD-11, BD-12, BD-13, BD-14. Each one needs the one before it. **BD-12 and BD-14 wait for your review of the interface before they merge.**
 
-## Decisions for you
+## Decisions
 
-When you say go, I use the recommended answers unless you choose others.
+You said go, and then: no Allow buttons, full permission. Number 2 changed because of that. For the others the recommended answers apply.
 
 1. **What "entirely controlled" means.** I read it as both of these: the agent can reach every feature of the app, and you control what the agent may do. Tell me if you meant only one.
-2. **How often the app asks.** Recommended: the app asks once for each chat app and project folder. It asks again only before an agent uses another folder, replaces a file it did not make, or discards unsaved work. A **Full access** setting for each chat app turns the later questions off.
+2. **How often the app asks.** Never, unless you switch on **Ask me first** for a chat app in Settings. Then it asks once for each project folder, and again before an agent uses another open design, replaces a file it did not make, or discards unsaved work. The plugin also approves its own tools in Claude Code and Codex, so these do not ask either. It approves nothing else there. Stop always works. Undo takes back design changes, but not a replaced file or discarded work.
 3. **What stays closed.** Recommended: live collaboration and publishing to servers, because BD-1 removed them from the app. Third-party FigCraft plugins and widgets, because they run other people's code. The settings that decide what agents may do.
 4. **The normal Chat tab of the Claude desktop app.** Recommended: not in this version. It uses another package type (`.mcpb`). You asked for Claude Code and Codex.
 
@@ -64,9 +64,9 @@ I decided against two simpler ways:
 
 **The connection.** Outside agents get their own entry, apart from the one that the chat in the app uses. While at least one chat app is added, the app writes the address and one token for each chat app to `outside/connection.json` in its data folder. The tokens are new at each start. Only your user account can read this file. The helper reads it before each call, so the app can restart during a chat. When you remove a chat app, its token stops working. When none is left, the entry closes. The chat in the app keeps running.
 
-**Who is calling.** The token says which chat app calls. The app makes it when you add the chat app, and cancels it when you remove the chat app. **Connect**, **Save as ZIP** and the setup by hand all use this one step. Each running helper is one session. The app stores a permission for the chat app and the project folder. It ignores the name that the chat app gives itself. Two Codex chats are two sessions, so the "busy" rule works between them too.
+**Who is calling.** The token says which chat app calls. The app makes it when you add the chat app, and cancels it when you remove the chat app. **Connect** and **ZIP for …** both use this one step. Each running helper is one session. The app stores a permission for the chat app and the project folder. It ignores the name that the chat app gives itself. Two Codex chats are two sessions, so the "busy" rule works between them too.
 
-**What a permission covers.** The first question names the chat app, its project folder and the design in front. The agent then reaches that design, the designs it makes, and the design files in the folder. For any other open design it learns only that there is one, and using it asks again. This also holds for untitled and recovered designs, but not for a blank one. Some steps touch more than one design: saving a branch also saves its main design, and closing a main design closes its branches. Such a step needs your permission for every design that it touches.
+**What a permission covers.** This is the way with **Ask me first**. Without it, the agent reaches every open design. In both ways it reads and writes files only in its project folder, never hidden files, and never through a link that leads out. The first question names the chat app, its project folder and the design in front. The agent then reaches that design, the designs it makes, and the design files in the folder. For any other open design it learns only that there is one, and using it asks again. This also holds for untitled and recovered designs, but not for a blank one. Some steps touch more than one design: saving a branch also saves its main design, and closing a main design closes its branches. Such a step needs your permission for every design that it touches.
 
 **The job.** Today's `EditTurn` belongs to one reply in the app's chat. An outside agent has no replies that the app can see. Its changes form a *job*, which ends after 60 s without a call. A job keeps the rules that protect your work, such as the check for changes that you made. It has no limit of 15 calls. It ends in the same result card, with before and after pictures and one Undo.
 
@@ -103,8 +103,8 @@ The app writes one folder that both chat apps can install:
 blackhole-design/
 ├── .claude-plugin/plugin.json
 ├── .codex-plugin/plugin.json
-├── .mcp.json                     where the helper is
-├── README.md, LICENSE, icon.png
+├── .mcp.json, codex.mcp.json     where the helper is
+├── README.md, LICENSE
 └── skills/
     ├── blackhole-design/         start here: check, read, change, look, save
     │   └── references/commands.md    written from the editor's own command list
@@ -116,10 +116,10 @@ blackhole-design/
 There are three ways to install it:
 
 1. **Connect** in the app's settings. The app runs the official commands of the chat app, such as `claude plugin install`. This is the main way.
-2. **Save as ZIP** in the app's settings. This ZIP names the helper's place on this computer, so it works only here. Claude Code loads it with `--plugin-dir`. Neither documentation describes a ZIP upload for plugins in the desktop apps.
-3. **Skills only**, one ZIP for each skill, for people who set up the server by hand.
+2. **ZIP for Claude Code** and **ZIP for Codex** in the app's settings. Each lets only that chat app in. The ZIP names the helper's place on this computer, so it works only here. Claude Code loads it with `--plugin-dir`. Neither documentation describes a ZIP upload for plugins in the desktop apps.
+3. **Skills only**, one ZIP for each skill, for people who set up the server by hand. The ZIP buttons write these too, with a page that has the commands. Without the plugin, the chat app asks before it uses the tools.
 
-The skills are part of each app version, so they always match its tools. **Connect** and **Save as ZIP** copy them and fill in where the helper is. Connect also writes the small catalog file (`marketplace.json`) that each chat app needs to install from a folder.
+The skills are part of each app version, so they always match its tools. **Connect** and the ZIP buttons copy them and fill in where the helper is. Connect also writes the small catalog file (`marketplace.json`) that each chat app needs to install from a folder.
 
 ## Pull requests
 
@@ -187,11 +187,13 @@ Your rules exclude test files. Each pull request is checked with the type check,
 ### BD-14. Skill set and Connect
 
 - [ ] Depends on: BD-13
-- [ ] Files: `skills/`, `scripts/plugin.mjs`, `src/main/connect/`, `src/renderer/settings/`, `src/renderer/setup/`
-- [ ] Build: the four skills, both plugin files, and the script that writes the folder and the ZIPs
-- [ ] Build: a **Chat apps** part in Settings. It has a row for Claude Code and one for Codex, with the state, **Connect**, **Disconnect** and **Full access**. **Save as ZIP** is below them.
-- [ ] Rule: the app changes a chat app's setup only when you press Connect or Disconnect. Disconnect removes everything that Connect added, and its token stops working.
-- [ ] Rule: when the app is newer than the installed skills, the row says so and offers **Update**
+- [ ] Files: `skills/`, `src/main/connect/`, `helper/`, `src/renderer/settings/`, `src/renderer/setup/`
+- [ ] Build: the four skills, both plugin files, and the code that writes the folder and the ZIPs
+- [ ] Build: a **Chat apps** part in Settings. It has a row for Claude Code and one for Codex, with the state, **Connect**, **Disconnect** and **Ask me first**. **ZIP for Claude Code** and **ZIP for Codex** are below them.
+- [ ] Rule: the app changes a chat app's setup only when you press Connect or Disconnect. Disconnect removes everything that Connect added, and its token stops working. If the chat app keeps something, the row says so and offers **Remove**.
+- [ ] Rule: when the app is newer than the installed skills, the row says so and offers **Update**. A failed update leaves the permission as it was.
+- [ ] Rule: the plugin approves only its own tools in the chat apps
+- [ ] Rule: a chat app saves a design only into its project folder, also when the design came from another place
 - [ ] Result: one click, then a new chat, and the agent can design
 - [ ] Live: connect, use, update and disconnect in the real Claude desktop app and in the real Codex desktop app. Compare the settings files before Connect and after Disconnect. You do the sign-in if one is needed.
 - [ ] Live: three requests for each skill, and three unrelated requests that must not open the app
@@ -208,7 +210,7 @@ Your rules exclude test files. Each pull request is checked with the type check,
 
 ## Limits to accept
 
-- Any program that runs under your user account can read the connection file, as it can read your other files. Such a program could pose as a chat app that you allowed. **Full access** makes this worse, so it is off by default and the row in Settings says so.
+- Any program that runs under your user account can read the connection file, as it can read your other files. Such a program could pose as a chat app that you allowed. Without **Ask me first** nothing stops it. The row in Settings says what a chat app may do.
 - What the agent sees goes to Anthropic or OpenAI, the same as in their own apps.
 - Claude cannot create pictures. In the app you can hand such a request to Codex. In another chat app you use Codex for it.
 - Work from another chat app counts toward your usage there.

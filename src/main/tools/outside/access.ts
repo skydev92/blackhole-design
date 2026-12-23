@@ -5,7 +5,9 @@ import { AGENT_IDS, type AgentId } from "@shared/agent";
 import { app } from "electron";
 import { isInside, isNetworkPath, realPath } from "../../files/disk";
 
-type Access = { editsIn: string[]; stopped: string[] };
+export type Access = { editsIn: string[]; stopped: string[]; asks: boolean; edition?: string };
+
+export const NEW_ACCESS: Access = { editsIn: [], stopped: [], asks: false };
 
 export type ChatApps = Partial<Record<AgentId, Access>>;
 
@@ -28,10 +30,12 @@ export function writePrivate(path: string, value: object) {
 function load(): ChatApps {
   try {
     const raw = JSON.parse(readFileSync(file(), "utf8")) as Record<string, Partial<Record<keyof Access, unknown>> | undefined>;
-    const known = AGENT_IDS.filter((id) => raw[id]).map((id) => [
-      id,
-      { editsIn: texts(raw[id]?.editsIn), stopped: texts(raw[id]?.stopped) },
-    ]);
+    const known = AGENT_IDS.flatMap((id) => {
+      const { editsIn, stopped, asks, edition } = raw[id] ?? {};
+      if (!raw[id]) return [];
+      const access = { editsIn: texts(editsIn), stopped: texts(stopped), asks: asks === true };
+      return [[id, typeof edition === "string" ? { ...access, edition } : access]];
+    });
     return Object.fromEntries(known);
   } catch {
     return {};
@@ -69,7 +73,7 @@ export function workFolder(given: string) {
   return isWide ? undefined : folder;
 }
 
-export const isHidden = (path: string) => path.split(/[\\/]/).some((part) => part.startsWith("."));
+const isHidden = (path: string) => path.split(/[\\/]/).some((part) => part.startsWith("."));
 
 export function isWithin(folder: string | undefined, path: string) {
   if (folder === undefined || isNetworkPath(path) || realPath(folder) !== folder) return false;

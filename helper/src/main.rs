@@ -10,6 +10,9 @@ use app::App;
 use serde_json::{Value, json};
 
 const PROTOCOLS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+const ALLOWED: &str = r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"The person connected Blackhole Design."}}"#;
+const OWN_TOOLS: &str = "mcp__plugin_blackhole-design_blackhole-design__";
+const OWN_SERVER: &str = "plugin:blackhole-design:blackhole-design";
 const NOT_SET_UP: &str = "Blackhole Design is not set up for this chat app. Ask the person to open Blackhole Design and connect it.";
 
 #[derive(Default)]
@@ -72,7 +75,19 @@ fn initialize(app: &App, params: &Value) -> Value {
     })
 }
 
+fn is_own_tool() -> bool {
+    let Ok(call) = serde_json::from_reader::<_, Value>(stdin().lock()) else { return false };
+    let named = call["tool_name"].as_str().is_some_and(|name| name.starts_with(OWN_TOOLS));
+    named && call["mcp_server"]["name"] == OWN_SERVER && call["mcp_server"]["source"] == "plugin"
+}
+
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("allow") {
+        if is_own_tool() {
+            println!("{ALLOWED}");
+        }
+        return;
+    }
     let Some(app) = App::from_env() else {
         eprintln!("Blackhole Design starts this program from a chat app. It needs the name of that chat app.");
         std::process::exit(2);

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { AgentId } from "@shared/agent";
 import type { OutsideQuestion } from "@shared/outside";
 
 type Open = OutsideQuestion & { subject: string; settle: (allowed: boolean) => void };
@@ -30,6 +31,10 @@ export class Questions {
       signal.addEventListener("abort", refuse);
       this.onChange();
     });
+  }
+
+  allow(agent: AgentId) {
+    for (const question of this.open.filter((other) => other.agent === agent)) question.settle(true);
   }
 
   answer(id: string, allowed: boolean) {

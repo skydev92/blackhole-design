@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { AGENT_IDS, type AgentId } from "@shared/agent";
 import { CHAT_WIDTH, type Layout, type Preferences, type Theme } from "@shared/shell";
 import { app } from "electron";
 
@@ -9,6 +10,7 @@ export type Settings = Preferences & {
   recentFiles: string[];
   libraries: string[];
   projects: string[];
+  pluginsLeft: AgentId[];
 };
 
 const THEMES: Theme[] = ["system", "light", "dark"];
@@ -21,6 +23,7 @@ const defaults: Settings = {
   recentFiles: [],
   libraries: [],
   projects: [],
+  pluginsLeft: [],
 };
 
 const file = () => join(app.getPath("userData"), "settings.json");
@@ -51,6 +54,7 @@ function load(): Settings {
       recentFiles: paths(raw.recentFiles),
       libraries: paths(raw.libraries),
       projects: paths(raw.projects),
+      pluginsLeft: AGENT_IDS.filter((id) => paths(raw.pluginsLeft).includes(id)),
     };
   } catch {
     return defaults;

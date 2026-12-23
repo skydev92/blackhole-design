@@ -138,7 +138,7 @@ export class EditorBridge extends EventEmitter<{ state: [EditorState] }> {
     return this.call<null>("cancelEdits", { turn });
   }
 
-  commands(expected: EditorDocument | null) {
+  commands(expected?: EditorDocument | null) {
     return this.call<EditorCommand[]>("commands", at(expected));
   }
 

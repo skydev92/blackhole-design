@@ -14,6 +14,12 @@ extraResources:
     to: helper
   - from: engine/dist
     to: engine
+  - from: skills
+    to: plugin/skills
+  - from: LICENSE
+    to: plugin/LICENSE
+  - from: build/icon.png
+    to: plugin/icon.png
   - from: node_modules/electron/dist
     to: engine/licenses/electron
     filter:

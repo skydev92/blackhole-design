@@ -11,7 +11,7 @@ import type { EditorBridge } from "../../editor/bridge";
 import type { Desk } from "../desk";
 import { moved } from "../edit-turn";
 import { callTool, carries, listen, newToken, readJson, reply } from "../server";
-import { chatApps, outsideDir, rememberStopped, saveChatApps, workFolder, writePrivate } from "./access";
+import { type Access, chatApps, NEW_ACCESS, outsideDir, rememberStopped, saveChatApps, workFolder, writePrivate } from "./access";
 import { install } from "./install";
 import { Questions } from "./questions";
 import { type Done, Grant, OutsideSession } from "./session";
@@ -43,6 +43,8 @@ function readCall(value: unknown): Call {
   if (typeof call?.session !== "string" || typeof call.folder !== "string") throw new Error("This is not a call.");
   return call as Call;
 }
+
+export type ChatAppAccess = ReturnType<typeof serveOutside>;
 
 export function serveOutside(
   window: BrowserWindow,
@@ -185,12 +187,6 @@ export function serveOutside(
     return following;
   };
   const sessionWith = (id: string) => [...sessions.values()].find((session) => session.id === id);
-  ipcMain.handle("outside:list", () => AGENT_IDS.filter((id) => chatApps()[id]));
-  ipcMain.handle("outside:add", (_event, id: AgentId) => change({ ...chatApps(), [id]: chatApps()[id] ?? { editsIn: [], stopped: [] } }));
-  ipcMain.handle("outside:remove", (_event, id: AgentId) => {
-    const { [id]: _removed, ...others } = chatApps();
-    return change(others);
-  });
   ipcMain.handle("outside:get-state", state);
   ipcMain.on("outside:answer", (_event, id: string, allowed: boolean) => questions.answer(id, allowed === true));
   const remember = (session: OutsideSession, isStopped: boolean) => rememberStopped(session.grant.agent, session.chat, isStopped);
@@ -212,4 +208,16 @@ export function serveOutside(
     onChange();
   });
   app.on("will-quit", close);
+
+  return {
+    set: (id: AgentId, given: Partial<Access>) => {
+      const changed = change({ ...chatApps(), [id]: { ...NEW_ACCESS, ...chatApps()[id], ...given } });
+      if (given.asks === false) questions.allow(id);
+      return changed;
+    },
+    remove: (id: AgentId) => {
+      const { [id]: _removed, ...others } = chatApps();
+      return change(others);
+    },
+  };
 }

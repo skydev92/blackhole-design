@@ -3,7 +3,7 @@ import { readdirSync } from "node:fs";
 import { basename, extname, join, resolve } from "node:path";
 import { forEditor, isInside, isLink, isNetworkPath, isSame, realPath, stampOf } from "../../files/disk";
 import { endJob, type JobFiles, type Stamp, startJob } from "../../files/jobs";
-import { isHidden, isWithin } from "./access";
+import { isWithin } from "./access";
 
 const READABLE = new Set(
   ["figcraft fig jam xd json svg csv md", "png jpg jpeg webp gif bmp tif tiff heic heif avif ico", "ttf otf ttc otc"].flatMap((kinds) =>
@@ -24,8 +24,6 @@ const PICTURES: [endings: string[], start: RegExp][] = [
 const NAMED = PICTURES.flatMap(([endings]) => endings);
 
 const OTHER_COMPUTER = "Files on another computer cannot be used. Use a folder on this computer.";
-
-const GONE = "The file of this design is gone or hidden. Give a `path` inside the folder of this chat.";
 
 const MOST_FILES = 5000;
 
@@ -136,16 +134,12 @@ export class CallFiles implements JobFiles {
     return now !== null && !isSame(now, this.made.get(file));
   }
 
-  async mayWrite(path: string, agree: Agree, name: string, own?: string | null) {
-    if (path !== own && !isWithin(this.folder, path))
-      throw new Error("Choose a path inside the folder that this chat works in, without hidden parts.");
-    const isOutside = !isWithin(this.folder, path);
-    if (isOutside && (isHidden(path) || isHidden(realPath(path)))) throw new Error(GONE);
+  async mayWrite(path: string, agree: Agree, name: string) {
+    if (!isWithin(this.folder, path)) throw new Error("Choose a path inside the folder that this chat works in, without hidden parts.");
     if (isLink(path)) throw new Error("This path is a link to another place. Choose another name.");
     const file = realPath(path);
     for (;;) {
       const now = stampOf(file);
-      if (isOutside && !now) throw new Error(GONE);
       if (this.isForeign(file, now))
         await agree(`replace ${file} ${now}`, {
           message: `${name} wants to replace the file “${basename(file)}”.`,

@@ -13,12 +13,16 @@ export type OutsideState = { questions: OutsideQuestion[]; work: OutsideWork[]; 
 
 export const NOTHING_OUTSIDE: OutsideState = { questions: [], work: [], results: [] };
 
+export type ChatAppState = { agent: AgentId; setup: "none" | "connected" | "outdated" | "by-hand" | "left"; asks: boolean };
+
 export const OUTSIDE_PICTURES = "00000000-0000-4000-8000-000000000001";
 
 export type ChatAppsApi = {
-  list(): Promise<AgentId[]>;
-  add(agent: AgentId): Promise<void>;
-  remove(agent: AgentId): Promise<void>;
+  list(): Promise<ChatAppState[]>;
+  connect(agent: AgentId): Promise<ChatAppState[]>;
+  disconnect(agent: AgentId): Promise<ChatAppState[]>;
+  setAsks(agent: AgentId, asks: boolean): Promise<ChatAppState[]>;
+  saveZip(agent: AgentId): Promise<ChatAppState[]>;
   getState(): Promise<OutsideState>;
   onState(listener: (state: OutsideState) => void): () => void;
   answer(question: string, allowed: boolean): void;

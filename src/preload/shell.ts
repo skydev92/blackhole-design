@@ -56,9 +56,11 @@ const chat: ChatApi = {
 };
 
 const chatApps: ChatAppsApi = {
-  list: () => ipcRenderer.invoke("outside:list"),
-  add: (agent) => ipcRenderer.invoke("outside:add", agent),
-  remove: (agent) => ipcRenderer.invoke("outside:remove", agent),
+  list: () => ipcRenderer.invoke("chat-apps:list"),
+  connect: (agent) => ipcRenderer.invoke("chat-apps:connect", agent),
+  disconnect: (agent) => ipcRenderer.invoke("chat-apps:disconnect", agent),
+  setAsks: (agent, asks) => ipcRenderer.invoke("chat-apps:set-asks", agent, asks),
+  saveZip: (agent) => ipcRenderer.invoke("chat-apps:save-zip", agent),
   getState: () => ipcRenderer.invoke("outside:get-state"),
   onState: (listener) => subscribe("outside:state", listener),
   answer: (question, allowed) => ipcRenderer.send("outside:answer", question, allowed),

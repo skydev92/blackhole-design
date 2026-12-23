@@ -40,11 +40,16 @@ export class Grant {
     readonly folder: string | undefined,
   ) {}
 
+  get asks() {
+    return chatApps()[this.agent]?.asks !== false;
+  }
+
   get isGiven() {
-    return this.allowed || (this.folder !== undefined && chatApps()[this.agent]?.editsIn.includes(this.folder) === true);
+    return !this.asks || this.allowed || (this.folder !== undefined && chatApps()[this.agent]?.editsIn.includes(this.folder) === true);
   }
 
   give(design: string | undefined) {
+    if (!this.asks) return;
     this.allowed = true;
     if (this.folder !== undefined) rememberFolder(this.agent, this.folder);
     if (design !== undefined) this.worksOn(design);
@@ -55,7 +60,7 @@ export class Grant {
   }
 
   covers({ key, path, blank }: Pick<OpenDocument, "key" | "path" | "blank">) {
-    return blank || this.designs.has(key) || (path !== null && isWithin(this.folder, path));
+    return blank || !this.asks || this.designs.has(key) || (path !== null && isWithin(this.folder, path));
   }
 }
 
@@ -195,8 +200,10 @@ export class OutsideSession implements Worker {
           for (const design of designs) if (!grant.covers(design)) await this.permitDesign(design, signal);
         },
         agree: async (subject, question) => {
-          if (this.agreed.delete(subject)) return;
-          await this.ask(subject, question, signal, () => this.agreed.add(subject));
+          if (!grant.asks || this.agreed.delete(subject)) return;
+          await this.ask(subject, question, signal, () => {
+            if (grant.asks) this.agreed.add(subject);
+          });
           this.agreed.delete(subject);
         },
       });
@@ -343,7 +350,9 @@ export class OutsideSession implements Worker {
       },
       {
         covers: (design) => grant.covers(design),
-        worksOn: (design) => grant.worksOn(design),
+        worksOn: (design) => {
+          if (grant.asks) grant.worksOn(design);
+        },
         stepped: (design, before, after) => steps.stepped(design, before, after),
         renamed: (design, before, after) => {
           steps.renamed(design, before, after.revision);

@@ -7,6 +7,7 @@ import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from "electron";
 import { applyTheme, followTheme, matchEditorTheme, windowColors } from "./appearance";
 import { serveChat } from "./chat";
 import { thumbnail } from "./chat/context";
+import { serveConnect } from "./connect";
 import { EditorBridge } from "./editor/bridge";
 import { engineDir } from "./editor/engine-files";
 import { EditorPane } from "./editor/pane";
@@ -77,13 +78,14 @@ function openWindow() {
   openFiles = files.open;
   files.open(waitingFiles);
   const desk = new Desk();
-  serveOutside(
+  const access = serveOutside(
     win,
     bridge,
     desk,
     () => bridge.running && files.settled(),
     (state) => send("outside:state", state),
   );
+  serveConnect(win, bridge, access);
   const agents = serveChat(win, bridge, desk, (turnId, event) => send("chat:event", turnId, event));
 
   ipcMain.on("shell:version", (event) => {
