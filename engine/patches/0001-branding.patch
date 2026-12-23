@@ -1,3 +1,19 @@
+diff --git a/apps/figcraft-web/src/web.rs b/apps/figcraft-web/src/web.rs
+index c424dbc9..18fdd8b5 100644
+--- a/apps/figcraft-web/src/web.rs
++++ b/apps/figcraft-web/src/web.rs
+@@ -201,7 +201,10 @@ pub fn start() {
+         if let Some(el) = document.get_element_by_id(LOADING_ID) {
+             match result {
+                 Ok(()) => el.remove(),
+-                Err(e) => el.set_inner_html(&format!("<p>FigCraft failed to start: {e:?}</p><p>A browser with WebGPU or WebGL2 is required.</p>")),
++                Err(e) => {
++                    log::error!("the editor failed to start: {e:?}");
++                    show_stopped("It could not use this computer's graphics.");
++                }
+             }
+         }
+     });
 diff --git a/crates/ui-egui/src/canvas/board_facilitate.rs b/crates/ui-egui/src/canvas/board_facilitate.rs
 index cddf0138..c40873fb 100644
 --- a/crates/ui-egui/src/canvas/board_facilitate.rs
@@ -16,10 +32,10 @@ index cddf0138..c40873fb 100644
  
  fn timer_part(app: &mut FigApp, ui: &mut Ui, timer: Option<BoardTimer>, now: u64, editable: bool, t: &Tokens) {
 diff --git a/crates/ui-egui/src/dialogs.rs b/crates/ui-egui/src/dialogs.rs
-index 367f0244..af9804d1 100644
+index 367f0244..337d552b 100644
 --- a/crates/ui-egui/src/dialogs.rs
 +++ b/crates/ui-egui/src/dialogs.rs
-@@ -182,7 +182,7 @@ fn about_body(ui: &mut egui::Ui, t: &Tokens) {
+@@ -182,10 +182,10 @@ fn about_body(ui: &mut egui::Ui, t: &Tokens) {
          let (r, _) = ui.allocate_exact_size(vec2(48.0, 48.0), Sense::hover());
          crate::theme::paint_app_icon(ui, r);
          ui.vertical(|ui| {
@@ -27,7 +43,11 @@ index 367f0244..af9804d1 100644
 +            let (wordmark, _) = ui.allocate_exact_size(vec2(180.0, 23.0), Sense::hover());
              crate::theme::paint_wordmark(ui.painter(), egui::pos2(wordmark.min.x, wordmark.center().y), 18.0, t);
              let version = crate::channel::version();
-             ui.label(RichText::new(trf("Version {version}", &[("version", &version)])).color(t.text_secondary));
+-            ui.label(RichText::new(trf("Version {version}", &[("version", &version)])).color(t.text_secondary));
++            ui.label(RichText::new(format!("FigCraft {version}")).color(t.text_secondary));
+             // Which channel this is, and where to report a problem with it: a Nightly is not the
+             // stable app, and its reports need the commit it was built from.
+             if crate::channel::is_nightly() {
 @@ -196,15 +196,12 @@ fn about_body(ui: &mut egui::Ui, t: &Tokens) {
          });
      });
@@ -216,19 +236,63 @@ index 492e4011..69c574f3 100644
  #[cfg(not(target_arch = "wasm32"))]
  pub(crate) mod generate_vector;
 diff --git a/crates/ui-egui/src/menus.rs b/crates/ui-egui/src/menus.rs
-index e98a698f..23162f40 100644
+index e98a698f..1240458a 100644
 --- a/crates/ui-egui/src/menus.rs
 +++ b/crates/ui-egui/src/menus.rs
-@@ -554,7 +554,8 @@ pub fn available(id: &str) -> bool {
+@@ -551,10 +551,22 @@ pub fn available(id: &str) -> bool {
+         && !platform_hides(id)
+ }
+ 
++const ONLINE_ONLY: &[&str] = &[
++    "help.page",
++    "help.checkForUpdates",
++    "file.copyId",
++    "pref.publishServer",
++    "pref.followSpotlight",
++    "library.publishToServer",
++    "library.check",
++    "view.multiplayerCursors",
++];
++
  /// Commands this platform can't run, left out of its menus: the browser can neither start another
  /// app nor see the file it saves, has no video encoder, and has no Agent tab to draw a vector with.
  fn platform_hides(id: &str) -> bool {
 -    cfg!(target_arch = "wasm32") && matches!(id, "image.editInPhotoCraft" | "motion.export" | "vector.generate")
-+    (!crate::ONLINE && (id.starts_with("collab.") || matches!(id, "help.page" | "help.checkForUpdates" | "file.copyId")))
++    (!crate::ONLINE && (id.starts_with("collab.") || ONLINE_ONLY.contains(&id)))
 +        || cfg!(target_arch = "wasm32") && matches!(id, "image.editInPhotoCraft" | "motion.export" | "vector.generate")
  }
  
  /// Whether this build runs plugins. The browser version has no plugin runtime (#2720): its main
+diff --git a/crates/ui-egui/src/panels/assets_panel.rs b/crates/ui-egui/src/panels/assets_panel.rs
+index f6c6b947..f6b9fcfe 100644
+--- a/crates/ui-egui/src/panels/assets_panel.rs
++++ b/crates/ui-egui/src/panels/assets_panel.rs
+@@ -2165,7 +2165,7 @@ fn enabled_libraries(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
+     }
+     // A file names its team libraries' servers: they are contacted only once you say so (#1097).
+     let unchecked = doc.libraries.enabled.iter().any(|l| is_server_link(&l.path) && !app.session.library_allowed(&l.path));
+-    if unchecked {
++    if crate::ONLINE && unchecked {
+         hint(ui, tr("This file uses team libraries on servers you haven't used here. They aren't contacted until you check them."));
+         start_row(ui, |ui| {
+             if crate::widgets::button(ui, tr("Check for updates"), false, true).clicked() && !crate::menus::dev_mode_refuses(app, CHECK) {
+@@ -2179,9 +2179,13 @@ fn enabled_libraries(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
+         add = crate::widgets::button(ui, tr("Add library file…"), false, true).clicked();
+     });
+     ui.add_space(4.0);
+-    let pasted = start_row(ui, |ui| {
+-        crate::widgets::text_field(ui, Id::unique("asset_add_link"), "", w - PAD * 2.0, tr("Paste a team library link (a view link)"))
+-    });
++    let pasted = if crate::ONLINE {
++        start_row(ui, |ui| {
++            crate::widgets::text_field(ui, Id::unique("asset_add_link"), "", w - PAD * 2.0, tr("Paste a team library link (a view link)"))
++        })
++    } else {
++        None
++    };
+     if let Some(link) = pasted.map(|l| l.trim().to_string()).filter(|l| !l.is_empty())
+         && !crate::menus::dev_mode_refuses(app, ADD)
+     {
 diff --git a/crates/ui-egui/src/panels/right.rs b/crates/ui-egui/src/panels/right.rs
 index 33df84df..5e8e7c45 100644
 --- a/crates/ui-egui/src/panels/right.rs
