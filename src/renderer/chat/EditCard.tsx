@@ -15,11 +15,11 @@ function positionOf(edit: AgentEdit, document: EditorDocument | null): Position 
 }
 
 function whyOff(edit: AgentEdit, position: Position, document: EditorDocument | null) {
-  if (edit.mixed) return "You also edited during this reply. Use Undo in the editor to go back step by step.";
+  if (edit.mixed) return "You also edited while the agent worked. Use Undo in the editor to go back step by step.";
   if (document?.key !== edit.documentKey) return `Open ${edit.documentName} in the editor to undo this.`;
   if (!document.undoable.includes(position === "before" ? edit.after : edit.before)) return "The editor no longer keeps that step.";
   if (position !== "elsewhere") return undefined;
-  return "The design changed after this reply. Use Undo in the editor to go back step by step.";
+  return "The design changed after this. Use Undo in the editor to go back step by step.";
 }
 
 function describe({ added, changed, removed, shown, documentName }: AgentEdit) {
@@ -33,9 +33,10 @@ function describe({ added, changed, removed, shown, documentName }: AgentEdit) {
   return { title: many ? `${group.count} layers` : layer.name, detail: many ? verb : `1 ${verb} layer` };
 }
 
-export function EditCard({ edit, messageId }: { edit: AgentEdit; messageId: string }) {
+type Props = { edit: AgentEdit; pictures: string; messageId?: string };
+
+export function EditCard({ edit, pictures, messageId = "" }: Props) {
   const document = useEditor(documentInFront);
-  const conversationId = useChat((state) => state.conversation.id);
   const working = useChat((state) => state.workingId !== undefined || state.choosing);
   const canRetry = useCanRetry(messageId);
   const [problem, setProblem] = useState("");
@@ -63,8 +64,8 @@ export function EditCard({ edit, messageId }: { edit: AgentEdit; messageId: stri
     <section aria-label="Result" className="overflow-hidden rounded-xl border border-line bg-surface">
       {edit.pictures && (
         <Compare
-          before={edit.pictures.before && assetUrl(conversationId, edit.pictures.before)}
-          after={assetUrl(conversationId, edit.pictures.after)}
+          before={edit.pictures.before && assetUrl(pictures, edit.pictures.before)}
+          after={assetUrl(pictures, edit.pictures.after)}
         />
       )}
       <div className="flex flex-col gap-2.5 p-3">
@@ -90,7 +91,7 @@ export function EditCard({ edit, messageId }: { edit: AgentEdit; messageId: stri
           )}
           {after && (
             <ActionButton
-              onClick={() => attempt(window.chat.saveImage(conversationId, after), "The picture could not be saved. Try another folder.")}
+              onClick={() => attempt(window.chat.saveImage(pictures, after), "The picture could not be saved. Try another folder.")}
             >
               Save image
             </ActionButton>

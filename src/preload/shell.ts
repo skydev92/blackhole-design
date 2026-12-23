@@ -1,6 +1,7 @@
-import type { AgentApi, ChatAppsApi } from "@shared/agent";
+import type { AgentApi } from "@shared/agent";
 import type { ChatApi } from "@shared/chat";
 import type { EditorApi } from "@shared/editor";
+import type { ChatAppsApi } from "@shared/outside";
 import type { ShellApi } from "@shared/shell";
 import { contextBridge, type IpcRendererEvent, ipcRenderer } from "electron";
 
@@ -58,6 +59,12 @@ const chatApps: ChatAppsApi = {
   list: () => ipcRenderer.invoke("outside:list"),
   add: (agent) => ipcRenderer.invoke("outside:add", agent),
   remove: (agent) => ipcRenderer.invoke("outside:remove", agent),
+  getState: () => ipcRenderer.invoke("outside:get-state"),
+  onState: (listener) => subscribe("outside:state", listener),
+  answer: (question, allowed) => ipcRenderer.send("outside:answer", question, allowed),
+  stop: (session) => ipcRenderer.send("outside:stop", session),
+  resume: (session) => ipcRenderer.send("outside:resume", session),
+  dismiss: (id) => ipcRenderer.send("outside:dismiss", id),
 };
 
 const editor: EditorApi = {

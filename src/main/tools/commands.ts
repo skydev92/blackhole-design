@@ -19,9 +19,11 @@ const BLOCKED = [
 ];
 const MAX_RESULTS = 12;
 
-const isAllowed = (id: string) => ALLOWED.some((pattern) => pattern.test(id)) && !BLOCKED.some((pattern) => pattern.test(id));
+export type CommandPolicy = (id: string) => boolean;
 
-export function searchCommands(commands: EditorCommand[], search: string) {
+export const isAllowed: CommandPolicy = (id) => ALLOWED.some((pattern) => pattern.test(id)) && !BLOCKED.some((pattern) => pattern.test(id));
+
+export function searchCommands(commands: EditorCommand[], search: string, allowed: CommandPolicy) {
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
   const score = ({ id, label, menu, params }: EditorCommand) => {
     const name = `${id} ${label}`.toLowerCase();
@@ -32,7 +34,7 @@ export function searchCommands(commands: EditorCommand[], search: string) {
     );
   };
   return commands
-    .filter(({ id }) => isAllowed(id))
+    .filter(({ id }) => allowed(id))
     .map((command) => ({ command, points: score(command) }))
     .filter(({ points }) => points > 0)
     .sort((a, b) => b.points - a.points)
@@ -46,8 +48,8 @@ function readsFile(value: unknown): boolean {
   return Object.values(value).some(readsFile);
 }
 
-export function whyRefused(command: string, params: object) {
-  if (!isAllowed(command)) return `${command} is not available to you. The person can use the editor's own menus for this.`;
+export function whyRefused(command: string, params: object, allowed: CommandPolicy) {
+  if (!allowed(command)) return `${command} is not available to you. The person can use the editor's own menus for this.`;
   if (readsFile(params)) return "You cannot read image files or web addresses. Use an image that is already in the design.";
   return undefined;
 }

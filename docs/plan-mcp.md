@@ -72,7 +72,7 @@ I decided against two simpler ways:
 
 **What Undo covers.** Undo takes back design changes, while the design is open and nobody has changed it since. That is the rule of today's card. It cannot take back a saved or exported file or a closed design. Those steps have their own questions, and the card lists them. A job ends before a design closes, before an agent uses undo, redo or a saved version, and before the editor's limit of 1,000 undo steps. The next change starts a new job.
 
-**One agent at a time.** While one agent works, a call from another one gets a clear "busy" answer. The chat in the app says who is working and offers Stop.
+**One agent at a time.** While one agent works, a call from another one gets a clear "busy" answer. Reading stays possible. The chat in the app says who is working and offers Stop. An agent that made no call for 10 s gives way to the next one.
 
 **Stop.** Stop cancels waiting calls and open questions, and refuses further calls from that session until you allow it again. A command that is already running in the editor cannot be interrupted. It finishes, and its change is on the card.
 
@@ -156,7 +156,7 @@ Your rules exclude test files. Each pull request is checked with the type check,
 - [ ] Build: `editor_place_image` with pictures from the project folder, and jobs
 - [ ] Build: the permission question in the app's own design, and a strip at the top of the chat that shows who is working and has **Stop**
 - [ ] Build: a result card for each job, with before and after pictures, **Show** and **Undo**
-- [ ] Rule: a question that you have not answered after 45 s returns "waiting for the person" to the agent, because Codex gives up on a call after 60 s. The old question is then void. A late yes counts for the next call and never runs the old one.
+- [ ] Rule: a question that you have not answered after 45 s returns "waiting for the person" to the agent, because Codex gives up on a call after 60 s. The question stays open in the app. A late yes counts for the next call and never runs the old one.
 - [ ] Rule: no tool can change permissions
 - [ ] Result: an outside agent changes only what you allowed, and you can stop it and undo its design changes
 - [ ] Live: allow, refuse, and leave the question open. Stop during a job, and confirm that a retry is refused. Change the design yourself during a job. Send in the app's chat during a job, and the other way round. Undo a job across two pages.

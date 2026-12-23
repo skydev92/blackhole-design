@@ -1,31 +1,28 @@
 import { randomUUID } from "node:crypto";
+import { homedir } from "node:os";
+import { join, relative } from "node:path";
 import type { AgentId } from "@shared/agent";
+import type { AgentEdit } from "@shared/chat";
 import { documentInFront, type EditorDocument, type OpenDocument } from "@shared/editor";
+import { OUTSIDE_PICTURES, type OutsideWork } from "@shared/outside";
 import { saveFile } from "../../chat/store";
 import type { EditorBridge } from "../../editor/bridge";
+import { isInside } from "../../files/disk";
+import type { Desk, Worker } from "../desk";
 import { EditTurn } from "../edit-turn";
-import { editorTools } from "../editor-tools";
-import type { Tool } from "../server";
 import { chatApps, isWithin, rememberFolder } from "./access";
+import type { Questions } from "./questions";
 
 export const AGENT_NAMES: Record<AgentId, string> = { claude: "Claude Code", codex: "Codex" };
 
 const WAITING =
   "The person has not answered yet. Tell them that Blackhole Design is asking for permission in its window, and call the tool again when they say that they answered.";
-const ENDED = "This chat has ended.";
 const REFUSED = "The person did not allow this. Do not try again. Ask them what they want to do.";
+const STOPPED = "The person stopped you in Blackhole Design. Do not try again. Tell them what is done and what is left.";
 
-const PICTURES = randomUUID();
-const READING = ["editor_context", "editor_look", "editor_find_commands"];
-
-export const INSTRUCTIONS = [
-  "These tools read and see the design that is open in Blackhole Design, a design editor on this computer.",
-  "Call app_status first. It opens the app when it is closed, and says which design is in front, what the person selected and which area they marked.",
-  "The person allows this chat in the app's own window. When a tool says that it waits for the person, tell them and stop.",
-].join("\n");
-
-export type Question = { message: string; detail: string };
-export type Ask = (question: Question, signal: AbortSignal, isSettled: () => boolean) => Promise<boolean>;
+const JOB_ENDS_AFTER = 60_000;
+const YIELDS_AFTER = 10_000;
+const MOST_CHANGES = 300;
 
 export class Grant {
   private readonly designs = new Set<string>();
@@ -43,7 +40,11 @@ export class Grant {
   give(design: string | undefined) {
     this.allowed = true;
     if (this.folder !== undefined) rememberFolder(this.agent, this.folder);
-    if (design !== undefined) this.designs.add(design);
+    if (design !== undefined) this.worksOn(design);
+  }
+
+  worksOn(design: string) {
+    this.designs.add(design);
   }
 
   gave(design: string) {
@@ -55,6 +56,8 @@ export class Grant {
   }
 }
 
+const short = (folder: string) => (isInside(homedir(), folder) ? join("~", relative(homedir(), folder)) : folder);
+
 const orWaiting = <T>(work: Promise<T>, signal: AbortSignal) =>
   new Promise<T>((resolve, reject) => {
     const late = () => reject(new Error(WAITING));
@@ -63,35 +66,118 @@ const orWaiting = <T>(work: Promise<T>, signal: AbortSignal) =>
     work.then(resolve, reject);
   });
 
-export class OutsideSession {
-  private readonly ended = new AbortController();
+export type Surroundings = {
+  bridge: EditorBridge;
+  desk: Desk;
+  questions: Questions;
+  onChange(): void;
+  onResult(agent: AgentId, edits: AgentEdit[]): void;
+};
+
+export class OutsideSession implements Worker {
+  readonly id = randomUUID();
+  readonly name: string;
+  private open = new AbortController();
   private asking: Promise<void> | undefined;
-  private refused = new Set<string>();
+  private readonly refused = new Set<string>();
   private turn: EditTurn | undefined;
+  private seen: EditorDocument | null | undefined;
+  private state: "idle" | "working" | "stopped" = "idle";
+  private hidden = false;
+  private running = 0;
+  private changes = 0;
+  private lastCall = 0;
+  private quiet: NodeJS.Timeout | undefined;
 
   constructor(
     readonly grant: Grant,
-    private readonly bridge: EditorBridge,
-    private readonly ask: Ask,
-  ) {}
-
-  end() {
-    this.ended.abort();
-    this.turn?.stop();
+    private readonly around: Surroundings,
+  ) {
+    this.name = AGENT_NAMES[grant.agent];
   }
 
-  async permit(signal: AbortSignal) {
+  get work(): OutsideWork | undefined {
+    if (this.state === "idle" || this.hidden) return undefined;
+    return { id: this.id, agent: this.grant.agent, folder: this.grant.folder ?? null, stopped: this.state === "stopped" };
+  }
+
+  async allow(signal: AbortSignal) {
+    if (this.state === "stopped") throw new Error(STOPPED);
     if (!this.grant.isGiven) await this.request("", signal);
   }
 
-  async permitDesign(signal: AbortSignal) {
+  async use<T>(changes: boolean, signal: AbortSignal, run: (turn: EditTurn) => Promise<T>) {
     for (let design = this.unallowed(); design; design = this.unallowed()) await this.request(design.key, signal);
-    return this.editing();
+    if (changes) this.begin();
+    clearTimeout(this.quiet);
+    this.running += 1;
+    try {
+      const result = await run(this.editing());
+      if (this.open.signal.aborted) throw new Error(STOPPED);
+      return result;
+    } finally {
+      this.running -= 1;
+      this.lastCall = Date.now();
+      if (this.changes >= MOST_CHANGES && !this.running) this.finish();
+      else if (this.state === "working") this.quiet = setTimeout(() => this.running || this.finish(), JOB_ENDS_AFTER);
+    }
+  }
+
+  yields() {
+    if (this.running || Date.now() - this.lastCall < YIELDS_AFTER) return false;
+    this.finish();
+    return true;
+  }
+
+  stop() {
+    this.open.abort();
+    this.turn?.stop();
+    this.finish();
+    this.state = "stopped";
+    this.around.onChange();
+  }
+
+  resume() {
+    this.open = new AbortController();
+    this.state = "idle";
+    this.hidden = false;
+    this.around.onChange();
+  }
+
+  hide() {
+    this.hidden = true;
+    this.around.onChange();
+  }
+
+  end() {
+    this.stop();
+    this.hide();
   }
 
   private unallowed() {
-    const design = documentInFront(this.bridge.state);
+    const design = documentInFront(this.around.bridge.state);
     return design && !this.grant.covers(design) ? design : undefined;
+  }
+
+  private begin() {
+    const busy = this.around.desk.take(this);
+    if (busy) throw new Error(`${busy} is working on a design now. Wait a moment and try again, or tell the person.`);
+    this.changes += 1;
+    if (this.state === "working") return;
+    this.state = "working";
+    this.around.onChange();
+  }
+
+  private finish() {
+    clearTimeout(this.quiet);
+    const { turn } = this;
+    this.seen = turn?.lastSeen;
+    this.turn = undefined;
+    this.changes = 0;
+    this.state = "idle";
+    this.around.desk.release(this);
+    this.around.onChange();
+    void turn?.finish().then((edits) => edits.length && this.around.onResult(this.grant.agent, edits));
   }
 
   private async request(subject: string, signal: AbortSignal) {
@@ -100,75 +186,47 @@ export class OutsideSession {
         this.asking = undefined;
       });
       await orWaiting(this.asking, signal);
-      if (this.ended.signal.aborted) throw new Error(ENDED);
+      if (this.open.signal.aborted) throw new Error(STOPPED);
     }
     if (this.refused.has(subject)) throw new Error(REFUSED);
   }
 
   private async question(subject: string) {
-    const design = documentInFront(this.bridge.state);
-    const name = AGENT_NAMES[this.grant.agent];
-    const { folder } = this.grant;
-    const files = folder === undefined ? "" : ` and the design files in ${folder}`;
+    const design = documentInFront(this.around.bridge.state);
+    const { agent, folder } = this.grant;
+    const files = folder === undefined ? "" : ` and the design files in ${short(folder)}`;
     const question = subject
-      ? { message: `${name} wants to use “${design?.name}”.`, detail: "It can then read this design, and see it as a picture." }
+      ? { message: `${this.name} wants to use “${design?.name}”.`, detail: "It can then read and change this design." }
       : {
-          message: `${name} wants to use Blackhole Design.`,
+          message: `${this.name} wants to use Blackhole Design.`,
           detail:
             design && !design.blank
-              ? `It can then read the open design “${design.name}”${files}.`
-              : `No design is open now. It can then read designs that you allow${files}.`,
+              ? `It can then read and change the open design “${design.name}”${files}.`
+              : `No design is open now. It can then read and change designs that you allow${files}.`,
         };
+    const { signal } = this.open;
     const isSettled = () => (subject ? this.grant.gave(subject) : this.grant.isGiven);
-    const allowed = await this.ask(question, this.ended.signal, isSettled);
+    const allowed = await this.around.questions.ask({ agent, ...question }, signal, isSettled);
     if (isSettled()) return;
     if (allowed) this.grant.give(design?.blank ? undefined : design?.key);
-    else if (!this.ended.signal.aborted) this.refused.add(subject);
+    else if (!signal.aborted) this.refused.add(subject);
   }
 
   private editing() {
     this.turn ??= new EditTurn(
       randomUUID(),
-      this.bridge,
+      this.around.bridge,
       new Map(),
       undefined,
-      documentInFront(this.bridge.state),
+      this.seen === undefined ? documentInFront(this.around.bridge.state) : this.seen,
       false,
       async (png) => {
         const file = `${randomUUID()}.png`;
-        await saveFile(PICTURES, file, png);
+        await saveFile(OUTSIDE_PICTURES, file, png);
         return file;
       },
-      (document: EditorDocument) => this.grant.covers(document),
+      this.grant,
     );
     return this.turn;
   }
-}
-
-const statusTool = (bridge: EditorBridge, session: OutsideSession | undefined): Tool => ({
-  name: "app_status",
-  description:
-    "Start here. Shows which designs are open and may be used, which one is in front, what the person selected and the area they marked, and the folder this chat works in. Opens Blackhole Design when it is closed.",
-  inputSchema: { type: "object", properties: {} },
-  run: async () => {
-    if (!session) throw new Error("No chat is connected.");
-    const documents = await bridge.documents();
-    const front = documentInFront(bridge.state);
-    const usable = documents.filter((document) => session.grant.covers(document));
-    const seen = front && session.grant.covers(front) ? front : undefined;
-    const status = {
-      folder: session.grant.folder ?? null,
-      designs: usable.map(({ key, name, path, dirty }) => ({ id: key, name, path, unsaved: dirty, inFront: key === front?.key })),
-      otherDesigns: documents.length - usable.length,
-      ...(seen && { page: seen.page, selected: seen.selected, markedArea: bridge.state.area }),
-      ...(front && !seen && { note: "A design that you may not use yet is in front. editor_context asks the person for it." }),
-      ...(!front && { note: documents.length ? "The start page is in front." : "No design is open." }),
-    };
-    return [{ type: "text", text: JSON.stringify(status) }];
-  },
-});
-
-export function outsideTools(bridge: EditorBridge, session?: OutsideSession, turn?: EditTurn): Tool[] {
-  const reading = editorTools(bridge, turn).filter(({ name }) => READING.includes(name));
-  return [statusTool(bridge, session), ...reading].map((tool) => ({ ...tool, annotations: { readOnlyHint: true, openWorldHint: false } }));
 }

@@ -1,0 +1,26 @@
+import type { AgentId } from "./agent";
+import type { AgentEdit } from "./chat";
+
+export type OutsideQuestion = { id: string; agent: AgentId; message: string; detail: string };
+
+export type OutsideWork = { id: string; agent: AgentId; folder: string | null; stopped: boolean };
+
+export type OutsideResult = { id: string; agent: AgentId; edit: AgentEdit };
+
+export type OutsideState = { questions: OutsideQuestion[]; work: OutsideWork[]; results: OutsideResult[] };
+
+export const NOTHING_OUTSIDE: OutsideState = { questions: [], work: [], results: [] };
+
+export const OUTSIDE_PICTURES = "00000000-0000-4000-8000-000000000001";
+
+export type ChatAppsApi = {
+  list(): Promise<AgentId[]>;
+  add(agent: AgentId): Promise<void>;
+  remove(agent: AgentId): Promise<void>;
+  getState(): Promise<OutsideState>;
+  onState(listener: (state: OutsideState) => void): () => void;
+  answer(question: string, allowed: boolean): void;
+  stop(session: string): void;
+  resume(session: string): void;
+  dismiss(id: string): void;
+};

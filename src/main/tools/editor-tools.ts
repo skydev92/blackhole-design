@@ -1,6 +1,6 @@
 import type { Area, EditorDocument, ImagePlace, LayerId } from "@shared/editor";
 import type { EditorBridge } from "../editor/bridge";
-import { searchCommands, whyRefused } from "./commands";
+import { type CommandPolicy, isAllowed, searchCommands, whyRefused } from "./commands";
 import { type EditTurn, layerKey } from "./edit-turn";
 import type { Tool, ToolContent } from "./server";
 
@@ -34,7 +34,7 @@ function readArea(value: unknown): Area | undefined {
 
 const STEP_FIELDS = ["command", "params", "as"];
 
-function readSteps(commands: unknown) {
+function readSteps(commands: unknown, allowed: CommandPolicy) {
   if (!Array.isArray(commands) || !commands.length) throw new Error("`commands` needs at least one command.");
   return commands.map((step: { command?: unknown; params?: unknown; as?: unknown } | null) => {
     if (typeof step?.command !== "string") throw new Error("Each item in `commands` needs a `command` id.");
@@ -44,13 +44,13 @@ function readSteps(commands: unknown) {
     if (typeof params !== "object" || params === null || Array.isArray(params))
       throw new Error(`The params of ${command} need to be an object.`);
     if ("$ref" in params || "$step" in params) throw new Error(`Use {"$ref": "name"} inside the params of ${command}, in place of an id.`);
-    const refusal = whyRefused(command, params);
+    const refusal = whyRefused(command, params, allowed);
     if (refusal) throw new Error(refusal);
     return { command, params, ...(as !== undefined && { as: String(as) }) };
   });
 }
 
-export function editorTools(bridge: EditorBridge, current: EditTurn | undefined): Tool[] {
+export function editorTools(bridge: EditorBridge, current: EditTurn | undefined, allowed = isAllowed): Tool[] {
   const refreshes = current?.refreshes ?? 0;
   const turn = () => {
     if (!current) throw new Error("No reply is in progress.");
@@ -111,7 +111,7 @@ export function editorTools(bridge: EditorBridge, current: EditTurn | undefined)
       inputSchema: { type: "object", properties: { search: { type: "string" } }, required: ["search"] },
       run: ({ search }) =>
         turn().look(async (expected) => {
-          const found = searchCommands(await bridge.commands(expected), String(search ?? ""));
+          const found = searchCommands(await bridge.commands(expected), String(search ?? ""), allowed);
           return text(found.length ? found : "No command matches. Try other words.");
         }),
     },
@@ -145,7 +145,7 @@ export function editorTools(bridge: EditorBridge, current: EditTurn | undefined)
       run: async ({ commands }) => {
         const reply = turn();
         const change = async (expected: EditorDocument) =>
-          bridge.change(expected, "command.batch", { label: "Edit from the chat", commands: readSteps(commands) }, reply.turnId);
+          bridge.change(expected, "command.batch", { label: "Edit from the chat", commands: readSteps(commands, allowed) }, reply.turnId);
         return text(await reply.change(refreshes, change));
       },
     },

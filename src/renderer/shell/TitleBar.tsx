@@ -1,9 +1,11 @@
 import { documentInFront } from "@shared/editor";
 import { PanelRight } from "lucide-react";
 import { useEditor } from "../editor-state";
+import { useOutside } from "../outside-state";
 
 export function TitleBar({ chatOpen, onToggleChat }: { chatOpen: boolean; onToggleChat: () => void }) {
   const open = useEditor(documentInFront);
+  const working = useOutside(({ work }) => work.some(({ stopped }) => !stopped));
   const mac = window.shell.platform === "darwin";
   return (
     <header
@@ -19,13 +21,14 @@ export function TitleBar({ chatOpen, onToggleChat }: { chatOpen: boolean; onTogg
       )}
       <button
         type="button"
-        aria-label={chatOpen ? "Hide chat" : "Show chat"}
+        aria-label={chatOpen ? "Hide chat" : working ? "Show chat, another chat app is working" : "Show chat"}
         aria-pressed={chatOpen}
         title={`${chatOpen ? "Hide" : "Show"} chat (${mac ? "⌥⌘\\" : "Ctrl+Alt+\\"})`}
         onClick={onToggleChat}
-        className="no-drag ml-auto grid size-7 shrink-0 place-items-center rounded-md text-tertiary hover:bg-hover hover:text-primary aria-pressed:text-primary"
+        className="no-drag relative ml-auto grid size-7 shrink-0 place-items-center rounded-md text-tertiary hover:bg-hover hover:text-primary aria-pressed:text-primary"
       >
         <PanelRight size={16} strokeWidth={1.75} />
+        {working && !chatOpen && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-accent" />}
       </button>
     </header>
   );

@@ -1,20 +1,25 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { AGENT_IDS, type AgentId } from "@shared/agent";
-import { app, type BrowserWindow, dialog, ipcMain } from "electron";
+import type { OutsideResult, OutsideState } from "@shared/outside";
+import { app, type BrowserWindow, ipcMain } from "electron";
 import type { EditorBridge } from "../../editor/bridge";
+import type { Desk } from "../desk";
 import { callTool, carries, listen, newToken, readJson, reply } from "../server";
 import { chatApps, outsideDir, saveChatApps, workFolder, writePrivate } from "./access";
 import { install } from "./install";
-import { type Ask, Grant, INSTRUCTIONS, OutsideSession, outsideTools } from "./session";
+import { Questions } from "./questions";
+import { Grant, OutsideSession } from "./session";
+import { changes, INSTRUCTIONS, outsideTools } from "./tools";
 
 type Call = { session: string; folder: string; end?: boolean; tools?: unknown; wait?: number; name?: unknown; arguments?: unknown };
 
 const LOOK_AGAIN = 50;
 const LONGEST_WAIT = 50_000;
+const MOST_RESULTS = 5;
 const UPDATED = "Blackhole Design was updated since this chat started. Ask the person to start a new chat, so that you get the new tools.";
 const OPENING = "Blackhole Design is still opening, or it asks the person about recovered work. Call the tool again in a moment.";
 
@@ -28,7 +33,13 @@ function readCall(value: unknown): Call {
   return call as Call;
 }
 
-export function serveOutside(window: BrowserWindow, bridge: EditorBridge, isReady: () => boolean) {
+export function serveOutside(
+  window: BrowserWindow,
+  bridge: EditorBridge,
+  desk: Desk,
+  isReady: () => boolean,
+  publish: (state: OutsideState) => void,
+) {
   const definitions = outsideTools(bridge).map(({ run: _run, ...definition }) => definition);
   const digest = createHash("sha256")
     .update(JSON.stringify([INSTRUCTIONS, definitions]))
@@ -38,26 +49,27 @@ export function serveOutside(window: BrowserWindow, bridge: EditorBridge, isRead
   const grants = new Map<string, Grant>();
   const tokens = new Map<AgentId, string>();
   let entry: { server: Server; port: number } | undefined;
-  let questions: Promise<unknown> = Promise.resolve();
+  let results: OutsideResult[] = [];
 
-  const ask: Ask = ({ message, detail }, signal, isSettled) => {
-    const answer = questions.then(async () => {
-      if (signal.aborted || isSettled()) return false;
-      if (!window.isFocused()) window.flashFrame(true);
-      const buttons = ["Allow", "Don’t Allow"];
-      const { response } = await dialog.showMessageBox(window, {
-        type: "question",
-        message,
-        detail,
-        buttons,
-        defaultId: 1,
-        cancelId: 1,
-        signal,
-      });
-      return response === 0;
-    });
-    questions = answer.catch(() => undefined);
-    return answer;
+  const state = (): OutsideState => ({
+    questions: questions.list,
+    work: [...sessions.values()].flatMap((session) => session.work ?? []),
+    results,
+  });
+  const onChange = () => publish(state());
+  const questions = new Questions(() => {
+    window.flashFrame(questions.list.length > 0 && !window.isFocused());
+    onChange();
+  });
+  const around = {
+    bridge,
+    desk,
+    questions,
+    onChange,
+    onResult: (agent: AgentId, edits: OutsideResult["edit"][]) => {
+      results = [...edits.map((edit) => ({ id: randomUUID(), agent, edit })), ...results].slice(0, MOST_RESULTS);
+      onChange();
+    },
   };
 
   const sessionOf = (agent: AgentId, { session: id, folder: given }: Call) => {
@@ -67,7 +79,7 @@ export function serveOutside(window: BrowserWindow, bridge: EditorBridge, isRead
     const folder = workFolder(given);
     const grant = (folder && grants.get(`${agent} ${folder}`)) || new Grant(agent, folder);
     if (folder) grants.set(`${agent} ${folder}`, grant);
-    const session = new OutsideSession(grant, bridge, ask);
+    const session = new OutsideSession(grant, around);
     sessions.set(key, session);
     return session;
   };
@@ -86,10 +98,11 @@ export function serveOutside(window: BrowserWindow, bridge: EditorBridge, isRead
       await delay(LOOK_AGAIN);
     }
     if (closed.aborted || sessions.get(`${agent} ${call.session}`) !== session) return failed(DISCONNECTED);
+    const { grant } = session;
     try {
-      await session.permit(signal);
-      const turn = call.name === "app_status" ? undefined : await session.permitDesign(signal);
-      return await callTool(outsideTools(bridge, session, turn), call);
+      await session.allow(signal);
+      if (call.name === "app_status") return await callTool(outsideTools(bridge, grant), call);
+      return await session.use(changes(call.name), signal, (turn) => callTool(outsideTools(bridge, grant, turn), call));
     } catch (error) {
       return failed((error as Error).message);
     }
@@ -142,11 +155,21 @@ export function serveOutside(window: BrowserWindow, bridge: EditorBridge, isRead
     following = following.catch(() => undefined).then(follow);
     return following;
   };
+  const sessionWith = (id: string) => [...sessions.values()].find((session) => session.id === id);
   ipcMain.handle("outside:list", () => AGENT_IDS.filter((id) => chatApps()[id]));
   ipcMain.handle("outside:add", (_event, id: AgentId) => change({ ...chatApps(), [id]: chatApps()[id] ?? { folders: [] } }));
   ipcMain.handle("outside:remove", (_event, id: AgentId) => {
     const { [id]: _removed, ...others } = chatApps();
     return change(others);
+  });
+  ipcMain.handle("outside:get-state", state);
+  ipcMain.on("outside:answer", (_event, id: string, allowed: boolean) => questions.answer(id, allowed === true));
+  ipcMain.on("outside:stop", (_event, id: string) => sessionWith(id)?.stop());
+  ipcMain.on("outside:resume", (_event, id: string) => sessionWith(id)?.resume());
+  ipcMain.on("outside:dismiss", (_event, id: string) => {
+    sessionWith(id)?.hide();
+    results = results.filter((result) => result.id !== id);
+    onChange();
   });
   app.on("will-quit", close);
 }

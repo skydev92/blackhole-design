@@ -2,6 +2,7 @@ import { type DragEvent, type ReactNode, useEffect, useRef, useState } from "rea
 import { ChatHeader } from "./ChatHeader";
 import { Composer } from "./Composer";
 import { MessageList } from "./MessageList";
+import { OtherChats } from "./OtherChats";
 import { chat } from "./state";
 
 const hasFiles = (event: DragEvent) => event.dataTransfer.types.includes("Files");
@@ -38,6 +39,7 @@ export function ChatPane({ width, page, onOpenSettings }: Props) {
         void chat.attach([...event.dataTransfer.files]);
       }}
     >
+      <OtherChats />
       {page}
       <div className={page ? "hidden" : "contents"}>
         <ChatHeader onOpenSettings={onOpenSettings} />

@@ -2,6 +2,7 @@ import type { Layout, Preferences } from "@shared/shell";
 import { useCallback, useEffect, useState } from "react";
 import { ChatPane } from "./chat/ChatPane";
 import { chat } from "./chat/state";
+import { useOutside } from "./outside-state";
 import { SettingsPane } from "./settings/SettingsPane";
 import { Welcome } from "./setup/Welcome";
 import { EditorSlot } from "./shell/EditorSlot";
@@ -22,6 +23,10 @@ export function App({ initialLayout, initialPreferences }: { initialLayout: Layo
 
   const toggleChat = useCallback(() => setLayout((current) => ({ ...current, chatOpen: !current.chatOpen })), []);
   useEffect(() => window.shell.onToggleChat(toggleChat), [toggleChat]);
+  const waiting = useOutside(({ questions }) => questions.length);
+  useEffect(() => {
+    if (waiting) setLayout((current) => ({ ...current, chatOpen: true }));
+  }, [waiting]);
   useEffect(
     () =>
       window.chat.onAsk(() => {

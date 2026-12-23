@@ -8,6 +8,7 @@ import { type BrowserWindow, dialog, ipcMain } from "electron";
 import { Agents } from "../agents";
 import type { EditorBridge } from "../editor/bridge";
 import { settings, updateSettings } from "../settings";
+import type { Desk, Worker } from "../tools/desk";
 import { EditTurn } from "../tools/edit-turn";
 import { codexOffer, editorTools } from "../tools/editor-tools";
 import { ProjectFolder, projectOf, projectTools } from "../tools/project-tools";
@@ -26,7 +27,9 @@ import {
   sweepFiles,
 } from "./store";
 
-export function serveChat(window: BrowserWindow, bridge: EditorBridge, publish: (turnId: string, event: ChatEvent) => void) {
+const WORKER: Worker = { name: "The chat in Blackhole Design", yields: () => false };
+
+export function serveChat(window: BrowserWindow, bridge: EditorBridge, desk: Desk, publish: (turnId: string, event: ChatEvent) => void) {
   let current: EditTurn | undefined;
   let project: ProjectFolder | undefined;
   let capture: AbortController | undefined;
@@ -85,8 +88,10 @@ export function serveChat(window: BrowserWindow, bridge: EditorBridge, publish: 
   };
 
   const start = async (turn: ChatTurn) => {
-    if (current)
-      return publish(turn.turnId, { type: "end", outcome: "failed", reason: "other", message: "Another chat is still working." });
+    const refuse = (message: string) => publish(turn.turnId, { type: "end", outcome: "failed", reason: "other", message });
+    if (current) return refuse("Another chat is still working.");
+    const busy = desk.take(WORKER);
+    if (busy) return refuse(`${busy} is working on a design now. Wait until it is done, or stop it at the top of the chat.`);
     const seen = captured.get(turn.context?.summary ?? "") ?? documentInFront(bridge.state);
     const chosen = turn.project && settings().projects.includes(turn.project.path) ? turn.project.path : undefined;
     project = chosen === undefined ? undefined : new ProjectFolder(chosen);
@@ -97,6 +102,7 @@ export function serveChat(window: BrowserWindow, bridge: EditorBridge, publish: 
     });
     await reply(turn, current).finally(() => {
       current = undefined;
+      desk.release(WORKER);
     });
   };
 

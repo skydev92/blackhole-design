@@ -14,6 +14,7 @@ import { serveFiles } from "./files";
 import { clearRecovery, disownRecovery, hasRecovery } from "./files/recovery";
 import { installMenu } from "./menu";
 import { parseLayout, parsePreferences, settings, updateSettings } from "./settings";
+import { Desk } from "./tools/desk";
 import { serveOutside } from "./tools/outside";
 import { BACKGROUND } from "./tools/outside/install";
 import { checkForUpdates } from "./updates";
@@ -75,8 +76,15 @@ function openWindow() {
   const files = serveFiles(win, bridge, (contents) => editor.owns(contents));
   openFiles = files.open;
   files.open(waitingFiles);
-  serveOutside(win, bridge, () => bridge.running && files.settled());
-  const agents = serveChat(win, bridge, (turnId, event) => send("chat:event", turnId, event));
+  const desk = new Desk();
+  serveOutside(
+    win,
+    bridge,
+    desk,
+    () => bridge.running && files.settled(),
+    (state) => send("outside:state", state),
+  );
+  const agents = serveChat(win, bridge, desk, (turnId, event) => send("chat:event", turnId, event));
 
   ipcMain.on("shell:version", (event) => {
     event.returnValue = app.getVersion();

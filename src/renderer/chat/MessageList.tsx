@@ -147,7 +147,7 @@ const AgentReply = memo(function AgentReply({ message, conversationId }: { messa
               </Markdown>
             </div>
           );
-        if (part.type === "edit") return <EditCard key={part.id} edit={part.edit} messageId={message.id} />;
+        if (part.type === "edit") return <EditCard key={part.id} edit={part.edit} pictures={conversationId} messageId={message.id} />;
         if (part.type === "image") {
           const unplaced = status.kind !== "running" && !part.placed;
           return (
