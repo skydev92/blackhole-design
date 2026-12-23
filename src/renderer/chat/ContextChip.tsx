@@ -1,5 +1,5 @@
 import { assetUrl, type MessageContext } from "@shared/chat";
-import { type EditorDocument, type Subject, subjectOf } from "@shared/editor";
+import { documentInFront, type EditorDocument, type Subject, subjectOf } from "@shared/editor";
 import clsx from "clsx";
 import { Plus, X } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -44,7 +44,7 @@ const CHIP = "flex h-8 min-w-0 max-w-64 items-center gap-2 rounded-lg border bor
 export function SentContext({ context }: { context: MessageContext }) {
   const conversationId = useChat((state) => state.conversation.id);
   const { kind, label, detail, file } = context;
-  const inFront = useEditor((state) => state.document?.key === context.documentKey);
+  const inFront = useEditor((state) => documentInFront(state)?.key === context.documentKey);
   const chip = <Chip label={label} detail={detail} picture={file && assetUrl(conversationId, file)} />;
   if (!inFront || kind === "document") return <span className={CHIP}>{chip}</span>;
   return (

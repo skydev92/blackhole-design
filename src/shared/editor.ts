@@ -60,6 +60,7 @@ export type EditorImage = { area: Area; width: number; height: number; png: Uint
 export type ImageRequest = {
   area?: Area | undefined;
   layer?: LayerId | undefined;
+  layers?: LayerId[] | undefined;
   maxSide?: number;
   maxScale?: number;
 };

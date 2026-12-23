@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 import { app, type BrowserWindow, dialog, type FileFilter, ipcMain, type WebContents } from "electron";
 import type { EditorBridge } from "../editor/bridge";
@@ -6,6 +6,8 @@ import { allowFile, allowSave, readDocument, stampOf, unusedPath, writeDocument,
 import { discardRecovery, keepRecovery, listRecovery, readRecovery, saveRecovery, storeRecovery } from "./recovery";
 
 const failure = (error: unknown) => ({ error: (error as Error).message.replace(/^E[A-Z]+: /, "") });
+
+const MAX_OPEN_BYTES = 256 * 1024 * 1024;
 
 const ALL_FILES: FileFilter = { name: "All files", extensions: ["*"] };
 
@@ -69,12 +71,28 @@ export function serveFiles(window: BrowserWindow, bridge: EditorBridge, isEditor
   const openWaiting = async () => {
     const paths = waiting;
     waiting = [];
-    if (!paths.length) return;
-    try {
-      for (const path of paths) await bridge.open(basename(path), await readFile(path));
-    } catch (error) {
-      await dialog.showMessageBox(window, { type: "error", message: "The files could not be opened.", detail: (error as Error).message });
+    const failed: string[] = [];
+    const damaged: string[] = [];
+    for (const path of paths) {
+      try {
+        const details = await stat(path);
+        if (!details.isFile()) throw new Error("This is not a file.");
+        if (details.size > MAX_OPEN_BYTES) throw new Error("This file is larger than 256 MB, the most the editor can open.");
+        const { repairs, warnings } = await bridge.open(basename(path), await readFile(path));
+        const problems = [...(repairs ?? []), ...(warnings ?? [])];
+        if (problems.length) damaged.push(`${basename(path)}: ${problems.join(" ")}`);
+      } catch (error) {
+        failed.push(`${basename(path)}: ${(error as Error).message}`);
+      }
     }
+    if (failed.length)
+      await dialog.showMessageBox(window, { type: "error", message: "Some files could not be opened.", detail: failed.join("\n") });
+    if (damaged.length)
+      await dialog.showMessageBox(window, {
+        type: "warning",
+        message: "Some files opened with parts missing or repaired.",
+        detail: `${damaged.join("\n")}\n\nSaving over the original keeps only what you see now.`,
+      });
   };
 
   return {

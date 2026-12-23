@@ -1,6 +1,15 @@
 import { randomUUID } from "node:crypto";
 import type { ContextRequest, MessageContext } from "@shared/chat";
-import { type Area, DOCUMENT_CHANGED, type EditorDocument, type LayerRef, NOTHING_TO_SHOW, subjectOf } from "@shared/editor";
+import {
+  type Area,
+  DOCUMENT_CHANGED,
+  documentInFront,
+  type EditorDocument,
+  type ImageRequest,
+  type LayerRef,
+  NOTHING_TO_SHOW,
+  subjectOf,
+} from "@shared/editor";
 import type { EditorBridge } from "../editor/bridge";
 import { saveFile } from "./store";
 
@@ -8,27 +17,29 @@ const THUMBNAIL_SIDE = 96;
 const PICTURE_SIDE = 1024;
 const MIN_SIDE = 16;
 
+type Framing = Pick<ImageRequest, "area" | "layers">;
+
 const rectangle = (area: Area | null) => {
   if (!area) return null;
   const [x, y, width, height] = area.map((value) => Math.round(value * 100) / 100);
   return { x, y, width, height };
 };
 
-function framing({ selectedArea }: EditorDocument): Area | undefined {
-  if (!selectedArea) return undefined;
+function framing({ selectedArea, selectedIds }: EditorDocument): Framing {
+  if (!selectedArea) return {};
   const [x, y, width, height] = selectedArea;
   const [wide, tall] = [Math.max(width, MIN_SIDE), Math.max(height, MIN_SIDE)];
-  return [x - (wide - width) / 2, y - (tall - height) / 2, wide, tall];
+  return { area: [x - (wide - width) / 2, y - (tall - height) / 2, wide, tall], layers: selectedIds };
 }
 
 const picture = (bridge: EditorBridge, document: EditorDocument, maxSide: number) =>
-  bridge.image({ area: framing(document), maxSide, maxScale: 2, expected: document }).catch((error: Error) => {
+  bridge.image({ ...framing(document), maxSide, maxScale: 2, expected: document }).catch((error: Error) => {
     if (error.message === NOTHING_TO_SHOW) return undefined;
     throw readable(error.message);
   });
 
 export async function thumbnail(bridge: EditorBridge) {
-  const { document } = bridge.state;
+  const document = documentInFront(bridge.state);
   return document && (await picture(bridge, document, THUMBNAIL_SIDE))?.png;
 }
 
@@ -36,8 +47,10 @@ const readable = (message: string) => new Error(message === DOCUMENT_CHANGED ? "
 
 export async function settle(bridge: EditorBridge, about: ContextRequest, signal?: AbortSignal) {
   const elsewhere = new Error(`This message is about ${about.documentName}, which is not the design in front.`);
-  if (bridge.state.document?.key !== about.documentKey) throw elsewhere;
-  const { document, error } = await bridge.finishEdit(about.documentKey);
+  if (documentInFront(bridge.state)?.key !== about.documentKey) throw elsewhere;
+  signal?.throwIfAborted();
+  const { document, error } = await bridge.finishEdit(about.documentKey, "position" in about ? about.position : undefined);
+  if (error === DOCUMENT_CHANGED && document?.key === about.documentKey) throw readable(DOCUMENT_CHANGED);
   if (error === DOCUMENT_CHANGED || !document) throw elsewhere;
   if (error !== undefined) throw new Error(error);
   if ("position" in about) {

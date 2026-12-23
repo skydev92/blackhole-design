@@ -28,7 +28,8 @@ async function decode(bytes) {
 async function call(method, params, bytes) {
   if (method === "decode") return { result: await decode(bytes) };
   const { result, error, state } = await window.editorCall(method, JSON.stringify(params), bytes ?? new Uint8Array());
-  const { document } = JSON.parse(state);
+  const { document: open, home } = JSON.parse(state);
+  const document = home ? null : open;
   if (error !== undefined) return { error, document };
   if (typeof result === "string") return { result: JSON.parse(result), document };
   return { result: result && (await encode(result)), document };

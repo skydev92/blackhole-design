@@ -52,8 +52,8 @@ export class EditorBridge extends EventEmitter<{ state: [EditorState] }> {
     return this.send("run", { command, params, expected: expected?.position ?? null }, bytes) as Promise<EditorReply<T>>;
   }
 
-  finishEdit(document: string) {
-    return this.send("finishEdit", { document });
+  finishEdit(document: string, expected?: unknown) {
+    return this.send("finishEdit", { document, ...(expected !== undefined && { expected }) });
   }
 
   show({ documentKey, page, layers, identity }: Pick<MessageContext, "documentKey" | "page" | "layers" | "identity">) {
@@ -81,7 +81,7 @@ export class EditorBridge extends EventEmitter<{ state: [EditorState] }> {
   }
 
   open(name: string, bytes: Uint8Array) {
-    return this.run("file.open", { name }, bytes);
+    return this.run<{ repairs?: string[]; warnings?: string[] }>("file.open", { name }, bytes);
   }
 
   private async call<T>(method: string, params: object, bytes?: Uint8Array) {

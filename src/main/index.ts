@@ -1,6 +1,6 @@
 import { statSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type { LayerId } from "@shared/editor";
+import { documentInFront, type LayerId } from "@shared/editor";
 import type { Bounds, Layout, Preferences } from "@shared/shell";
 import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from "electron";
 import { applyTheme, followTheme, matchEditorTheme, windowColors } from "./appearance";
@@ -88,7 +88,7 @@ function openWindow() {
   ipcMain.handle("editor:get-state", () => bridge.state);
   ipcMain.handle("editor:thumbnail", () => thumbnail(bridge));
   ipcMain.handle("editor:select-layer", async (_event, documentKey: string, layer: LayerId) => {
-    const { document } = bridge.state;
+    const document = documentInFront(bridge.state);
     if (document?.key !== documentKey) throw new Error("That document is not in front.");
     const { error } = await bridge.change(document, "select.set", { ids: [layer] });
     if (error !== undefined) throw new Error(error);
