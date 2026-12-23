@@ -1,0 +1,299 @@
+use std::cell::RefCell;
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Weak};
+
+use base64::Engine as _;
+use figcraft_engine::doc::geom::Rect;
+use figcraft_engine::doc::{Document, NodeId};
+use figcraft_engine::params::id_of;
+use figcraft_engine::{DocState, all_commands};
+use figcraft_ui_egui::{FigApp, control};
+use serde_json::{Value, json};
+use wasm_bindgen::{JsCast as _, JsValue, closure::Closure};
+
+const MAX_IMAGE_SIDE: f64 = 4096.0;
+const MAX_IMAGE_SCALE: f64 = 4.0;
+const MAX_LISTED: usize = 100;
+const CHANGED: &str = "the document changed";
+
+struct Call {
+    method: String,
+    params: String,
+    bytes: Vec<u8>,
+    resolve: js_sys::Function,
+}
+
+struct Current {
+    doc: Arc<Document>,
+    id: u64,
+    steps: (usize, usize),
+}
+
+#[derive(Default)]
+struct Contents {
+    last: u64,
+    known: HashMap<*const Document, (Weak<Document>, u64)>,
+    current: HashMap<u64, Current>,
+}
+
+impl Contents {
+    fn find(&self, doc: &Arc<Document>) -> Option<u64> {
+        self.known.get(&Arc::as_ptr(doc)).map(|(_, id)| *id)
+    }
+
+    fn note(&mut self, doc: &Arc<Document>, id: u64) {
+        self.known.retain(|_, (known, _)| known.strong_count() > 0);
+        self.known.insert(Arc::as_ptr(doc), (Arc::downgrade(doc), id));
+    }
+
+    fn of(&mut self, ds: &DocState) -> u64 {
+        let doc = ds.document_itself();
+        let steps = (ds.history.undo.len(), ds.history.redo.len());
+        let current = self.current.get(&ds.uid);
+        if let Some(current) = current
+            && Arc::ptr_eq(&current.doc, doc)
+        {
+            return current.id;
+        }
+        let same = current.filter(|current| current.steps == steps && ds.interaction.is_none() && *current.doc == **doc).map(|current| current.id);
+        let known = self.find(doc);
+        let id = known.or(same).unwrap_or_else(|| {
+            self.last += 1;
+            self.last
+        });
+        if known.is_none() {
+            self.note(doc, id);
+        }
+        self.current.insert(ds.uid, Current { doc: doc.clone(), id, steps });
+        id
+    }
+}
+
+thread_local! {
+    static CALLS: RefCell<VecDeque<Call>> = const { RefCell::new(VecDeque::new()) };
+    static LAST_STATE: RefCell<String> = const { RefCell::new(String::new()) };
+    static RUN: String = format!("{:x}", (js_sys::Math::random() * 2f64.powi(53)) as u64);
+    static CONTENTS: RefCell<Contents> = RefCell::default();
+}
+
+pub fn install(ctx: egui::Context) {
+    let Some(window) = web_sys::window() else { return };
+    let call = Closure::<dyn FnMut(String, String, js_sys::Uint8Array) -> js_sys::Promise>::new(move |method: String, params: String, bytes: js_sys::Uint8Array| {
+        let ctx = ctx.clone();
+        js_sys::Promise::new(&mut |resolve, _| {
+            let call = Call { method: method.clone(), params: params.clone(), bytes: bytes.to_vec(), resolve };
+            CALLS.with_borrow_mut(|calls| calls.push_back(call));
+            ctx.request_repaint();
+        })
+    });
+    if js_sys::Reflect::set(&window, &"editorCall".into(), call.as_ref().unchecked_ref()).is_ok() {
+        call.forget();
+    }
+}
+
+pub fn drain(app: &mut FigApp, ctx: &egui::Context) {
+    while CALLS.with_borrow(|calls| calls.front().is_some_and(|call| !(edits(&call.method) && dragging(app, ctx)))) {
+        let Some(call) = CALLS.with_borrow_mut(VecDeque::pop_front) else { return };
+        let result = serde_json::from_str(&call.params).map_err(|e| e.to_string()).and_then(|params| answer(app, ctx, &call.method, params, &call.bytes));
+        let reply = js_sys::Object::new();
+        let (key, value) = match result {
+            Ok(value) => ("result", value),
+            Err(error) => ("error", error.into()),
+        };
+        js_sys::Reflect::set(&reply, &key.into(), &value).ok();
+        js_sys::Reflect::set(&reply, &"state".into(), &state(app, ctx).to_string().into()).ok();
+        call.resolve.call1(&JsValue::NULL, &reply).ok();
+        ctx.request_repaint();
+    }
+}
+
+pub fn publish_state(app: &FigApp, ctx: &egui::Context) {
+    let state = state(app, ctx).to_string();
+    let changed = LAST_STATE.with_borrow_mut(|last| {
+        let changed = *last != state;
+        if changed {
+            last.clone_from(&state);
+        }
+        changed
+    });
+    if !changed {
+        return;
+    }
+    let Some(window) = web_sys::window() else { return };
+    if let Ok(listener) = js_sys::Reflect::get(&window, &"editorStateChanged".into())
+        && let Some(listener) = listener.dyn_ref::<js_sys::Function>()
+    {
+        listener.call1(&JsValue::NULL, &state.into()).ok();
+    }
+}
+
+fn edits(method: &str) -> bool {
+    matches!(method, "run" | "goTo")
+}
+
+fn dragging(app: &FigApp, ctx: &egui::Context) -> bool {
+    ctx.input(|input| input.pointer.any_down()) || app.session.ds().is_ok_and(|ds| ds.interaction.as_ref().is_some_and(|i| i.control_click.is_none()))
+}
+
+fn answer(app: &mut FigApp, ctx: &egui::Context, method: &str, mut params: Value, bytes: &[u8]) -> Result<JsValue, String> {
+    if let Some(expected) = params.get("expected")
+        && *expected != app.session.ds().map_or(Value::Null, position)
+    {
+        return Err(CHANGED.to_owned());
+    }
+    let text = |value: Value| value.to_string().into();
+    match method {
+        "run" => {
+            if app.session.ds().is_ok_and(|ds| ds.preview.is_some()) {
+                return Err("an older version is shown in the editor; close it first".to_owned());
+            }
+            if !bytes.is_empty() {
+                params["params"]["data"] = base64::engine::general_purpose::STANDARD.encode(bytes).into();
+            }
+            control::handle(app, ctx, "engine.execute", &params).map(text)
+        }
+        "inspect" => control::handle(app, ctx, if params["id"].is_null() { "document.inspect" } else { "node.get" }, &params).map(text),
+        "commands" => {
+            let list = all_commands().iter().map(|c| json!({"id": c.id, "label": c.label, "params": c.params, "menu": c.menu(), "edits": c.history}));
+            Ok(text(list.collect()))
+        }
+        "goTo" => go_to(app, &params).map(|()| JsValue::NULL),
+        "image" => image(app, &params),
+        _ => Err(format!("unknown method `{method}`")),
+    }
+}
+
+fn go_to(app: &mut FigApp, params: &Value) -> Result<(), String> {
+    let ds = app.session.ds().map_err(|e| e.to_string())?;
+    if json!(key(ds)) != params["document"] || json!(content(ds)) != params["from"] {
+        return Err(CHANGED.to_owned());
+    }
+    let to = params["to"].as_u64().ok_or("`to` must be a number")?;
+    let steps_to = |stack: &[figcraft_engine::HistoryEntry]| {
+        let at = CONTENTS.with_borrow(|contents| stack.iter().rposition(|step| contents.find(&step.doc) == Some(to)))?;
+        Some((stack.len() - at, stack[at].doc.clone()))
+    };
+    let (command, (steps, target)) = match (steps_to(&ds.history.undo), steps_to(&ds.history.redo)) {
+        (Some(back), _) => ("edit.undo", back),
+        (None, Some(forward)) => ("edit.redo", forward),
+        (None, None) => return Err("the editor no longer keeps that step".to_owned()),
+    };
+    for _ in 0..steps {
+        app.session.execute(command, &json!({"scope": "file"})).map_err(|e| e.to_string())?;
+    }
+    let ds = app.session.ds().map_err(|e| e.to_string())?;
+    if content(ds) == to {
+        return Ok(());
+    }
+    if *ds.doc != *target {
+        return Err("the design did not go back to that step completely".to_owned());
+    }
+    CONTENTS.with_borrow_mut(|contents| {
+        contents.note(&ds.doc, to);
+        contents.current.remove(&ds.uid);
+    });
+    Ok(())
+}
+
+fn image(app: &FigApp, params: &Value) -> Result<JsValue, String> {
+    let ds = app.session.ds().map_err(|e| e.to_string())?;
+    let doc = ds.doc.in_srgb();
+    let layer = (!params["layer"].is_null()).then(|| id_of(&params["layer"]).ok_or("`layer` must be a layer id")).transpose()?;
+    let page = match layer {
+        Some(id) => doc.page_of(id).ok_or("that layer does not exist")?,
+        None => ds.page,
+    };
+    let area = match params["area"].as_array() {
+        Some(area) => match area.iter().filter_map(Value::as_f64).collect::<Vec<_>>()[..] {
+            [x, y, width, height] => [x, y, width, height],
+            _ => return Err("`area` needs four numbers".to_owned()),
+        },
+        None => {
+            let bounds = match layer {
+                Some(id) => figcraft_render::export_bounds(&doc, id),
+                None => doc.page_content_bounds(page),
+            };
+            area_of(bounds.ok_or("there is nothing to show")?)
+        }
+    };
+    let [x, y, width, height] = area;
+    if !(area.iter().all(|value| value.is_finite()) && width > 0.0 && height > 0.0) {
+        return Err("there is nothing to show".to_owned());
+    }
+    let max_side = params["maxSide"].as_f64().unwrap_or(1568.0).clamp(1.0, MAX_IMAGE_SIDE);
+    let max_scale = params["maxScale"].as_f64().unwrap_or(1.0).clamp(0.01, MAX_IMAGE_SCALE);
+    let scale = (max_side / width.max(height)).min(max_scale);
+    let size = |length: f64| (length * scale).round().max(1.0) as u32;
+    let view = figcraft_render::View { origin: (x, y), scale, width: size(width), height: size(height) };
+    let options = figcraft_render::Options { solo: layer, ..Default::default() };
+    let picture = figcraft_render::render_view(&doc, page, &view, &options).ok_or("the picture could not be drawn")?;
+    let reply = js_sys::Object::new();
+    let set = |key: &str, value: JsValue| js_sys::Reflect::set(&reply, &key.into(), &value).map_err(|_| "the picture could not be returned".to_owned());
+    set("area", js_sys::Array::of4(&x.into(), &y.into(), &width.into(), &height.into()).into())?;
+    set("width", view.width.into())?;
+    set("height", view.height.into())?;
+    let pixels = picture.pixels().iter().flat_map(|pixel| {
+        let color = pixel.demultiply();
+        [color.red(), color.green(), color.blue(), color.alpha()]
+    });
+    set("pixels", js_sys::Uint8Array::from(pixels.collect::<Vec<u8>>().as_slice()).into())?;
+    Ok(reply.into())
+}
+
+fn key(ds: &DocState) -> String {
+    RUN.with(|run| format!("{run}-{}", ds.uid))
+}
+
+fn content(ds: &DocState) -> u64 {
+    CONTENTS.with_borrow_mut(|contents| contents.of(ds))
+}
+
+fn position(ds: &DocState) -> Value {
+    json!([key(ds), content(ds), ds.page, ds.selection])
+}
+
+fn layer(doc: &Document, id: NodeId) -> Option<Value> {
+    let node = doc.node(id)?;
+    Some(json!({"id": id, "name": node.name, "kind": node.kind.type_name(), "bounds": doc.world_bounds(id).map(area_of)}))
+}
+
+fn area_of(bounds: Rect) -> [f64; 4] {
+    [bounds.x0, bounds.y0, bounds.width(), bounds.height()]
+}
+
+fn state(app: &FigApp, ctx: &egui::Context) -> Value {
+    let docs = &app.session.docs;
+    CONTENTS.with_borrow_mut(|contents| contents.current.retain(|uid, _| docs.iter().any(|ds| ds.uid == *uid)));
+    let unsaved = docs.iter().filter(|ds| ds.is_dirty()).map(|ds| ds.doc.name.as_str()).collect::<Vec<_>>();
+    let Ok(ds) = app.session.ds() else {
+        return json!({"document": null, "unsaved": unsaved, "covered": true});
+    };
+    let doc = &ds.doc;
+    let points = f64::from(ctx.zoom_factor());
+    let canvas = app.canvas.rect;
+    let canvas = [canvas.min.x, canvas.min.y, canvas.max.x, canvas.max.y].map(|side| f64::from(side) * points);
+    json!({
+        "covered": app.canvas_covered(),
+        "unsaved": unsaved,
+        "view": {
+            "x": ds.view.cx,
+            "y": ds.view.cy,
+            "zoom": ds.view.zoom * points,
+            "canvas": canvas,
+        },
+        "document": {
+            "key": key(ds),
+            "position": position(ds),
+            "name": doc.name,
+            "path": ds.path,
+            "dirty": ds.is_dirty(),
+            "revision": content(ds),
+            "undoable": ds.history.undo.iter().chain(&ds.history.redo).filter_map(|step| CONTENTS.with_borrow(|contents| contents.find(&step.doc))).collect::<Vec<_>>(),
+            "page": {"id": ds.page, "name": doc.node(ds.page).map(|page| page.name.as_str())},
+            "pages": doc.pages.len(),
+            "selected": ds.selection.iter().take(MAX_LISTED).filter_map(|id| layer(doc, *id)).collect::<Vec<_>>(),
+            "selectedIds": ds.selection,
+            "selectedArea": doc.bounds_of(&ds.selection).map(area_of),
+        }
+    })
+}

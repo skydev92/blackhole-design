@@ -58,7 +58,7 @@ const editor: EditorApi = {
   onState: (listener) => subscribe("editor:state-changed", listener),
   thumbnail: () => ipcRenderer.invoke("editor:thumbnail"),
   selectLayer: (documentKey, layer) => ipcRenderer.invoke("editor:select-layer", documentKey, layer),
-  goToHistoryState: (documentKey, from, to) => ipcRenderer.invoke("editor:go-to", documentKey, from, to),
+  goToRevision: (documentKey, from, to) => ipcRenderer.invoke("editor:go-to", documentKey, from, to),
 };
 
 contextBridge.exposeInMainWorld("editor", editor);

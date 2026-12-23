@@ -65,15 +65,13 @@ export function serveFiles(window: BrowserWindow, bridge: EditorBridge, isEditor
     return filePath ? allowSave(filePath) : null;
   });
 
-  window.on("blur", () => void bridge.autosave().catch(() => undefined));
-
   let waiting: string[] = [];
   const openWaiting = async () => {
     const paths = waiting;
     waiting = [];
     if (!paths.length) return;
     try {
-      await bridge.openPaths(paths.map(allowFile));
+      for (const path of paths) await bridge.open(basename(path), await readFile(path));
     } catch (error) {
       await dialog.showMessageBox(window, { type: "error", message: "The files could not be opened.", detail: (error as Error).message });
     }

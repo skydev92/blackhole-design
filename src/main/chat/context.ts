@@ -1,85 +1,62 @@
 import { randomUUID } from "node:crypto";
 import type { ContextRequest, MessageContext } from "@shared/chat";
-import { type Area, DOCUMENT_CHANGED, type EditorDocument, type PaintTarget, subjectOf } from "@shared/editor";
+import { type Area, DOCUMENT_CHANGED, type EditorDocument, type LayerRef, NOTHING_TO_SHOW, subjectOf } from "@shared/editor";
 import type { EditorBridge } from "../editor/bridge";
-import { frameAround } from "../editor/frame";
 import { saveFile } from "./store";
 
 const THUMBNAIL_SIDE = 96;
 const PICTURE_SIDE = 1024;
+const MIN_SIDE = 16;
 
-const rectangle = (area: Area | null) => area && { x: area[0], y: area[1], width: area[2], height: area[3] };
+const rectangle = (area: Area | null) => {
+  if (!area) return null;
+  const [x, y, width, height] = area.map((value) => Math.round(value * 100) / 100);
+  return { x, y, width, height };
+};
 
-function onCanvas([x, y, width, height]: Area, document: EditorDocument): Area | undefined {
-  const [left, top] = [Math.max(0, x), Math.max(0, y)];
-  const [right, bottom] = [Math.min(document.width, x + width), Math.min(document.height, y + height)];
-  return right > left && bottom > top ? [left, top, right - left, bottom - top] : undefined;
+function framing({ selectedArea }: EditorDocument): Area | undefined {
+  if (!selectedArea) return undefined;
+  const [x, y, width, height] = selectedArea;
+  const [wide, tall] = [Math.max(width, MIN_SIDE), Math.max(height, MIN_SIDE)];
+  return [x - (wide - width) / 2, y - (tall - height) / 2, wide, tall];
 }
 
-function framing(document: EditorDocument): { area?: Area | undefined; layer?: number | undefined } {
-  const { kind, area } = subjectOf(document);
-  const visible = area ? onCanvas(area, document) : undefined;
-  if (area && !visible) throw new Error(`The selected ${kind === "selection" ? "area" : "layer"} is outside the canvas.`);
-  const [layer, ...others] = document.selectedLayers;
-  const alone = kind === "layers" && layer && !others.length && !["Adjustment", "Filter"].includes(layer.kind);
-  return alone ? { layer: layer.id, area: visible } : { area: visible };
-}
+const picture = (bridge: EditorBridge, document: EditorDocument, maxSide: number) =>
+  bridge.image({ area: framing(document), maxSide, maxScale: 2, expected: document }).catch((error: Error) => {
+    if (error.message === NOTHING_TO_SHOW) return undefined;
+    throw readable(error.message);
+  });
 
 export async function thumbnail(bridge: EditorBridge) {
   const { document } = bridge.state;
-  if (!document) return undefined;
-  return (await bridge.image({ ...framing(document), maxSide: THUMBNAIL_SIDE })).png;
+  return document && (await picture(bridge, document, THUMBNAIL_SIDE))?.png;
 }
 
-const activeLast = ({ selectedLayers, activeLayer }: EditorDocument) => {
-  const ids = selectedLayers.map(({ id }) => id);
-  return activeLayer && ids.includes(activeLayer.id) ? [...ids.filter((id) => id !== activeLayer.id), activeLayer.id] : ids;
-};
-
-const sameTarget = (one: PaintTarget, other: PaintTarget) => JSON.stringify(one) === JSON.stringify(other);
-
-const UNRESTORABLE = {
-  filterMask: "Select the filter mask again, then send this again.",
-  quickMask: "Turn on Quick Mask in the editor again, then send this again.",
-};
-
-function channelOf(target: PaintTarget) {
-  if ("index" in target) return target.colors ? { colors: target.colors } : { [target.kind]: target.index };
-  if (target.kind === "filterMask" || target.kind === "quickMask") throw new Error(UNRESTORABLE[target.kind]);
-  return target.kind === "layerMask" ? "mask" : target.kind;
-}
-
-const readable = (message: string) => new Error(message === DOCUMENT_CHANGED ? "The document changed just then. Try again." : message);
+const readable = (message: string) => new Error(message === DOCUMENT_CHANGED ? "The design changed just then. Try again." : message);
 
 export async function settle(bridge: EditorBridge, about: ContextRequest, signal?: AbortSignal) {
-  const { document: inFront } = await bridge.inspect();
-  if (inFront?.key !== about.documentKey)
-    throw new Error(`This message is about ${about.documentName}, which is not the document in front.`);
-  if ("position" in about && JSON.stringify(inFront.position) !== JSON.stringify(about.position)) throw readable(DOCUMENT_CHANGED);
-  let document: EditorDocument = inFront;
-  const step = async (method: "run" | "restoreSelection", params: object) => {
-    signal?.throwIfAborted();
-    const reply = await bridge.change(document, method, params);
-    if (reply.error !== undefined) throw readable(reply.error);
-    if (!reply.document) throw readable(DOCUMENT_CHANGED);
-    document = reply.document;
-  };
-  if (document.floating) await step("run", { command: "select.drop" });
-  if (!("layers" in about)) return document;
-  if (document.target.kind === "quickMask" && about.target?.kind !== "quickMask")
-    throw new Error("Leave Quick Mask in the editor, then send this again.");
-  if (about.layers.join() !== activeLast(document).join())
-    await step(
-      "run",
-      about.layers.length ? { command: "layer.select", params: { layers: about.layers } } : { command: "select.deselectLayers" },
-    );
-  if (about.target && !sameTarget(about.target, document.target)) {
-    await step("run", { command: "channel.target", params: { channel: channelOf(about.target) } });
+  const { document } = bridge.state;
+  if (document?.key !== about.documentKey)
+    throw new Error(`This message is about ${about.documentName}, which is not the design in front.`);
+  if ("position" in about) {
+    if (JSON.stringify(document.position) !== JSON.stringify(about.position)) throw readable(DOCUMENT_CHANGED);
+    return document;
   }
-  if (about.selection !== undefined) await step("restoreSelection", { id: about.selection });
-  else if (document.selection) await step("run", { command: "select.deselect" });
-  return document;
+  if (about.page === document.page.id && about.layers.join() === document.selectedIds.join()) return document;
+  signal?.throwIfAborted();
+  const [command, params] = about.layers.length ? ["select.set", { ids: about.layers }] : ["page.select", { id: about.page }];
+  const reply = await bridge.change(document, command as string, params as object);
+  if (reply.error === DOCUMENT_CHANGED || !reply.document) throw readable(DOCUMENT_CHANGED);
+  if (reply.error !== undefined) throw new Error("What this message is about is no longer in the design.");
+  return reply.document;
 }
+
+const describe = ({ id, name, kind, bounds }: LayerRef) => ({ id, name, kind, bounds: rectangle(bounds) });
+
+const ABOUT = {
+  layers: "The request is about the selected layers unless the person says otherwise.",
+  document: "The request is about the page in front.",
+};
 
 export async function captureContext(
   conversationId: string,
@@ -88,33 +65,20 @@ export async function captureContext(
   signal: AbortSignal,
 ): Promise<MessageContext> {
   const { kind, label, detail } = subjectOf(document);
-  const { area, layer } = framing(document);
-  const frame = kind === "selection" && area ? { area: frameAround(area, document) } : { area, layer };
-  const read = async () => ({
-    picture: await bridge.image({ ...frame, maxSide: PICTURE_SIDE, fadeOutside: kind === "selection", expected: document }),
-    selection: document.selection ? await bridge.keepSelection(document) : undefined,
-  });
-  const { picture, selection } = await read().catch(({ message }: Error) => {
-    throw readable(message);
-  });
+  const seen = await picture(bridge, document, PICTURE_SIDE);
   signal.throwIfAborted();
-  const file = `${randomUUID()}.png`;
-  await saveFile(conversationId, file, picture.png);
+  const file = seen && `${randomUUID()}.png`;
+  if (seen && file) await saveFile(conversationId, file, seen.png);
   const facts = {
-    document: { name: document.name, width: document.width, height: document.height },
-    selectedArea: rectangle(document.selection),
-    selectedLayers: document.selectedLayers.map(({ id, name, bounds }) => ({ id, name, bounds: rectangle(bounds) })),
-    paintsOn: document.target,
-    pictureCovers: rectangle(picture.area),
+    design: document.name,
+    page: document.page,
+    pages: document.pages,
+    selectedLayers: document.selected.map(describe),
+    ...(document.selectedIds.length > document.selected.length && { selectedLayerCount: document.selectedIds.length }),
+    pictureCovers: seen && rectangle(seen.area),
   };
-  const about = {
-    selection:
-      "The person selected an area. The request is about that area. The picture also shows a margin around it, and fades everything outside the selected shape towards white. The document itself is not faded. Keep everything outside the shape exactly as it is.",
-    layers: "The request is about the selected layers unless the person says otherwise.",
-    document: "The request is about the open document.",
-  }[kind];
-  const shown = frame.layer === undefined ? "as it looks now" : "on its own, without the other layers";
-  const summary = `<editor-state>\n${about} The first attached picture shows it ${shown}.\n${JSON.stringify(facts)}\n</editor-state>`;
+  const shown = seen ? "The first attached picture shows it as it looks now." : "The page is empty.";
+  const summary = `<editor-state>\n${ABOUT[kind]} ${shown}\n${JSON.stringify(facts)}\n</editor-state>`;
   return {
     kind,
     label,
@@ -123,8 +87,7 @@ export async function captureContext(
     summary,
     documentKey: document.key,
     documentName: document.name,
-    selection,
-    layers: activeLast(document),
-    target: document.target,
+    page: document.page.id,
+    layers: document.selectedIds,
   };
 }

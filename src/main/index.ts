@@ -89,10 +89,10 @@ function openWindow() {
   ipcMain.handle("editor:select-layer", async (_event, documentKey: string, layer: number) => {
     const { document } = bridge.state;
     if (document?.key !== documentKey) throw new Error("That document is not in front.");
-    const { error } = await bridge.change(document, "run", { command: "layer.select", params: { layer } });
+    const { error } = await bridge.change(document, "select.set", { ids: [layer] });
     if (error !== undefined) throw new Error(error);
   });
-  ipcMain.handle("editor:go-to", (_event, documentKey: string, from: string, to: string) => bridge.goTo(documentKey, from, to));
+  ipcMain.handle("editor:go-to", (_event, documentKey: string, from: number, to: number) => bridge.goTo(documentKey, from, to));
   const focusChat = (channel: "chat:ask" | "chat:focus") => {
     win.webContents.focus();
     send(channel);

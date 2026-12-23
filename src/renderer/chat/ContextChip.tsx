@@ -10,7 +10,7 @@ const REFRESH_DELAY_MS = 60;
 
 function useThumbnail(document: EditorDocument) {
   const [url, setUrl] = useState<string>();
-  const key = [document.key, document.revision, document.selection, document.selectedLayers.map(({ id }) => id)].join();
+  const key = [document.key, document.revision, document.page.id, document.selectedIds].join();
   useEffect(() => {
     if (!key) return;
     let current = true;
@@ -45,7 +45,7 @@ export function SentContext({ context }: { context: MessageContext }) {
   const conversationId = useChat((state) => state.conversation.id);
   const { kind, label, detail, file } = context;
   const inFront = useEditor((state) => state.document?.key === context.documentKey);
-  const chip = <Chip label={label} detail={detail} picture={assetUrl(conversationId, file)} />;
+  const chip = <Chip label={label} detail={detail} picture={file && assetUrl(conversationId, file)} />;
   if (!inFront || kind === "document") return <span className={CHIP}>{chip}</span>;
   return (
     <button

@@ -54,7 +54,7 @@ export async function attach(
     return { id, name, kind: "text", file, agentFiles: [] };
   }
 
-  const { png } = await bridge.decode(name, bytes).catch((error: Error) => {
+  const png = await bridge.decode(bytes).catch((error: Error) => {
     if (!bridge.running) throw error;
     throw new Error(`${name} is not a supported image, PDF or text file.`);
   });
@@ -86,7 +86,7 @@ export async function composeInput(turn: ChatTurn): Promise<AgentInput> {
   const context = turn.context;
   return {
     text: [turn.earlier, context?.summary, names && `Attached files: ${names}`, ...texts, turn.text].filter(Boolean).join("\n\n"),
-    images: context ? [path(context.file), ...images] : images,
+    images: context?.file ? [path(context.file), ...images] : images,
     documents: sendsPages ? [] : of("pdf").map(({ file }) => path(file)),
   };
 }

@@ -1,0 +1,82 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 9cd2645b..74e590c8 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -3608,6 +3608,7 @@ dependencies = [
+  "figcraft-collab-net",
+  "figcraft-engine",
+  "figcraft-format",
++ "figcraft-render",
+  "figcraft-text",
+  "figcraft-ui-egui",
+  "js-sys",
+diff --git a/apps/figcraft-web/Cargo.toml b/apps/figcraft-web/Cargo.toml
+index 36e0a297..4ade8716 100644
+--- a/apps/figcraft-web/Cargo.toml
++++ b/apps/figcraft-web/Cargo.toml
+@@ -16,6 +16,7 @@ path = "src/main.rs"
+ [dependencies]
+ figcraft-engine = { workspace = true }
+ figcraft-format = { workspace = true }
++figcraft-render = { workspace = true }
+ figcraft-ui-egui = { workspace = true }
+ figcraft-collab-net = { workspace = true }
+ figcraft-text = { workspace = true }
+diff --git a/apps/figcraft-web/src/main.rs b/apps/figcraft-web/src/main.rs
+index bf1046e8..76e36726 100644
+--- a/apps/figcraft-web/src/main.rs
++++ b/apps/figcraft-web/src/main.rs
+@@ -56,6 +56,8 @@ mod embed_entry_tests;
+ mod embed_messages;
+ #[cfg(target_arch = "wasm32")]
+ mod host;
++#[cfg(target_arch = "wasm32")]
++mod host_bridge;
+ #[cfg(any(target_arch = "wasm32", test))]
+ mod host_publish;
+ #[cfg(test)]
+diff --git a/apps/figcraft-web/src/web.rs b/apps/figcraft-web/src/web.rs
+index 18fdd8b5..ea41374c 100644
+--- a/apps/figcraft-web/src/web.rs
++++ b/apps/figcraft-web/src/web.rs
+@@ -82,6 +82,7 @@ pub fn start() {
+                 Box::new(move |cc| {
+                     // The UI runtime FigCraft's egui UI is hosted by; the page owns the canvas, so it has no window system.
+                     figcraft_ui_egui::framework::install_headless(&cc.egui_ctx);
++                    crate::host_bridge::install(cc.egui_ctx.clone());
+                     if let Some(rs) = &cc.wgpu_render_state {
+                         log::info!("figcraft-web: wgpu backend {:?}", rs.adapter.get_info().backend);
+                     }
+@@ -333,6 +334,7 @@ impl eframe::App for WebShell {
+     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+         // Every frame, hidden or not, starts here: what the last one left is what a panic keeps.
+         UNSAVED.with(|u| u.try_borrow_mut().map(|mut u| u.follow(&self.fig.session))).ok();
++        crate::host_bridge::drain(&mut self.fig, ctx);
+         // Files the host sent join the app's own open queue (a dropped file's), and its answers to
+         // confirmed saves land, in the order they came (crate::host).
+         if let Some(bridge) = &self.host {
+@@ -391,6 +393,9 @@ impl eframe::App for WebShell {
+         if crate::local_fonts::take_loaded() {
+             self.fig.run("text.refit", serde_json::json!({}));
+         }
++        if !ui.ctx().will_discard() {
++            crate::host_bridge::publish_state(&self.fig, ui.ctx());
++        }
+     }
+ }
+ 
+diff --git a/crates/ui-egui/src/canvas.rs b/crates/ui-egui/src/canvas.rs
+index 6234efd8..37c02435 100644
+--- a/crates/ui-egui/src/canvas.rs
++++ b/crates/ui-egui/src/canvas.rs
+@@ -618,6 +618,10 @@ impl FigApp {
+ }
+ 
+ impl FigApp {
++    pub fn canvas_covered(&self) -> bool {
++        self.ui.home || self.ui.present.is_some() || crate::dialogs::open(&self.ui)
++    }
++
+     /// Page → screen (logical points).
+     pub fn to_screen(&self, x: f64, y: f64) -> Pos2 {
+         let Ok(ds) = self.session.ds() else { return Pos2::ZERO };

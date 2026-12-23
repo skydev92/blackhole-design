@@ -17,9 +17,8 @@ export function applyTheme() {
 
 export function matchEditorTheme(bridge: EditorBridge) {
   if (!bridge.running) return;
-  const value = nativeTheme.shouldUseDarkColors ? "dark" : "light";
   bridge
-    .run("prefs.set", { path: "interface.appearanceMode", value })
+    .run(nativeTheme.shouldUseDarkColors ? "view.themeDark" : "view.themeLight")
     .catch((error) => console.error("The editor theme did not change.", error));
 }
 

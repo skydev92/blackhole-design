@@ -1,5 +1,4 @@
 import type { AgentEvent, AgentId, FailureReason } from "./agent";
-import type { PaintTarget } from "./editor";
 
 export type Attachment = {
   id: string;
@@ -12,16 +11,15 @@ export type Attachment = {
 export const MAX_FILE_BYTES = 200 * 1024 * 1024;
 
 export type MessageContext = {
-  kind: "selection" | "layers" | "document";
+  kind: "layers" | "document";
   label: string;
   detail: string;
-  file: string;
+  file?: string | undefined;
   summary: string;
   documentKey: string;
   documentName: string;
-  selection?: number | undefined;
+  page: number;
   layers: number[];
-  target?: PaintTarget;
 };
 
 export type ContextRequest = MessageContext | (Pick<MessageContext, "documentKey" | "documentName"> & { position: unknown });
@@ -31,8 +29,8 @@ export type UserMessage = { role: "user"; id: string; text: string; attachments:
 export type AgentEdit = {
   documentKey: string;
   documentName: string;
-  before: string | null;
-  after: string;
+  before: number | null;
+  after: number;
   created?: boolean;
   mixed: boolean;
   pictures: { before: string | null; after: string } | null;

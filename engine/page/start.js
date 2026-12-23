@@ -1,9 +1,48 @@
 document.documentElement.dataset.started = "";
 
+const DECODED_SIDE = 2048;
+
+async function encode({ area, width, height, pixels }) {
+  const canvas = new OffscreenCanvas(width, height);
+  canvas.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer), width, height), 0, 0);
+  const png = await canvas.convertToBlob({ type: "image/png" });
+  return { area: [...area], width, height, png: new Uint8Array(await png.arrayBuffer()) };
+}
+
+async function decode(bytes) {
+  const image = new Image();
+  const type = /^\s*(<\?xml|<!--|<svg)/i.test(new TextDecoder().decode(bytes.subarray(0, 256))) ? "image/svg+xml" : "";
+  image.src = URL.createObjectURL(new Blob([bytes], { type }));
+  try {
+    await image.decode();
+    const [wide, tall] = [image.naturalWidth || 1024, image.naturalHeight || 1024];
+    const scale = Math.min(1, DECODED_SIDE / Math.max(wide, tall));
+    const canvas = new OffscreenCanvas(Math.max(1, Math.round(wide * scale)), Math.max(1, Math.round(tall * scale)));
+    canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+    return new Uint8Array(await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer());
+  } finally {
+    URL.revokeObjectURL(image.src);
+  }
+}
+
+async function call(method, params, bytes) {
+  if (method === "decode") return { result: await decode(bytes) };
+  const { result, error, state } = await window.editorCall(method, JSON.stringify(params), bytes ?? new Uint8Array());
+  const { document } = JSON.parse(state);
+  if (error !== undefined) return { error, document };
+  if (typeof result === "string") return { result: JSON.parse(result), document };
+  return { result: result && (await encode(result)), document };
+}
+
+window.editorStateChanged = (json) => {
+  const { document, unsaved } = JSON.parse(json);
+  window.editorHost.publishState({ document, unsaved });
+};
+
 try {
   const { default: init } = await import("./figcraft-web.js");
   await init({ module_or_path: "./figcraft-web_bg.wasm" });
-  window.editorHost.serve(async () => ({ error: "The editor does not take commands yet." }));
+  window.editorHost.serve(call);
 } catch (error) {
   console.error(error);
   document.getElementById("figcraft_canvas")?.remove();

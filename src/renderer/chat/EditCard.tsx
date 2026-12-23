@@ -10,15 +10,15 @@ type Position = "after" | "before" | "elsewhere";
 
 function positionOf(edit: AgentEdit, { document }: EditorState): Position {
   if (document?.key !== edit.documentKey) return "elsewhere";
-  if (document.historyState === edit.after) return "after";
-  return document.historyState === edit.before ? "before" : "elsewhere";
+  if (document.revision === edit.after) return "after";
+  return document.revision === edit.before ? "before" : "elsewhere";
 }
 
 function whyOff(edit: AgentEdit, position: Position, { document }: EditorState) {
   if (edit.mixed) return "You also edited during this reply. Use the editor's History panel to go back.";
   if (document?.key !== edit.documentKey) return `Open ${edit.documentName} in the editor to undo this.`;
   const target = position === "before" ? edit.after : edit.before;
-  if (target && !document.historyStates.includes(target)) return "The editor no longer keeps that step in its history.";
+  if (target !== null && !document.undoable.includes(target)) return "The editor no longer keeps that step in its history.";
   if (position !== "elsewhere") return undefined;
   return "The document changed after this edit. Use the editor's History panel to go back.";
 }
@@ -46,7 +46,7 @@ export function EditCard({ edit, messageId }: { edit: AgentEdit; messageId: stri
     if (edit.before === null) return;
     setProblem("");
     const [from, to] = undone ? [edit.before, edit.after] : [edit.after, edit.before];
-    await window.editor.goToHistoryState(edit.documentKey, from, to);
+    await window.editor.goToRevision(edit.documentKey, from, to);
   };
   const attempt = (work: Promise<void>, failure = "The editor could not go back to that step.") => work.catch(() => setProblem(failure));
   const retry = async () => {
