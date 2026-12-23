@@ -34,14 +34,6 @@ export async function thumbnail(bridge: EditorBridge) {
 
 const readable = (message: string) => new Error(message === DOCUMENT_CHANGED ? "The design changed just then. Try again." : message);
 
-const guidsOf = ({ selected }: EditorDocument) => selected.map(({ guid }) => guid);
-
-const isAbout = (document: EditorDocument, { page, layers, guids }: MessageContext) =>
-  page === document.page.id &&
-  layers.length === document.selectedIds.length &&
-  new Set([...layers, ...document.selectedIds]).size === layers.length &&
-  guids.every((guid) => guidsOf(document).includes(guid));
-
 export async function settle(bridge: EditorBridge, about: ContextRequest, signal?: AbortSignal) {
   const elsewhere = new Error(`This message is about ${about.documentName}, which is not the design in front.`);
   if (bridge.state.document?.key !== about.documentKey) throw elsewhere;
@@ -52,14 +44,11 @@ export async function settle(bridge: EditorBridge, about: ContextRequest, signal
     if (JSON.stringify(document.position) !== JSON.stringify(about.position)) throw readable(DOCUMENT_CHANGED);
     return document;
   }
-  if (isAbout(document, about)) return document;
   signal?.throwIfAborted();
-  const [command, params] = about.layers.length ? ["select.set", { ids: about.layers }] : ["page.select", { id: about.page }];
-  const reply = await bridge.change(document, command as string, params as object);
-  if (reply.error === DOCUMENT_CHANGED || !reply.document) throw readable(DOCUMENT_CHANGED);
-  if (reply.error !== undefined || !isAbout(reply.document, about))
-    throw new Error("What this message is about is no longer in the design.");
-  return reply.document;
+  const shown = await bridge.show(about);
+  if (shown.error === DOCUMENT_CHANGED || !shown.document) throw readable(DOCUMENT_CHANGED);
+  if (shown.error !== undefined) throw new Error("What this message is about is no longer in the design.");
+  return shown.document;
 }
 
 const describe = ({ id, name, kind, bounds }: LayerRef) => ({ id, name, kind, bounds: rectangle(bounds) });
@@ -100,6 +89,6 @@ export async function captureContext(
     documentName: document.name,
     page: document.page.id,
     layers: document.selectedIds,
-    guids: guidsOf(document),
+    identity: document.identity,
   };
 }

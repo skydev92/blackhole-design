@@ -4,11 +4,12 @@ export type Edges = [left: number, top: number, right: number, bottom: number];
 
 export type LayerId = number | string;
 
-export type LayerRef = { id: LayerId; guid: string; name: string; kind: string; bounds: Area | null };
+export type LayerRef = { id: LayerId; name: string; kind: string; bounds: Area | null };
 
 export type EditorDocument = {
   key: string;
   position: unknown;
+  identity: string;
   name: string;
   path: string | null;
   dirty: boolean;
@@ -21,7 +22,9 @@ export type EditorDocument = {
   selectedArea: Area | null;
 };
 
-export type EditorState = { document: EditorDocument | null; unsaved: string[] };
+export type EditorState = { document: EditorDocument | null; unsaved: string[]; home: boolean };
+
+export const documentInFront = ({ document, home }: EditorState) => (home ? null : document);
 
 export type Subject = { kind: "layers" | "document"; label: string; detail: string };
 

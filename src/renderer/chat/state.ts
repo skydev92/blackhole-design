@@ -12,6 +12,7 @@ import type {
   UserMessage,
 } from "@shared/chat";
 import { MAX_FILE_BYTES } from "@shared/chat";
+import { documentInFront } from "@shared/editor";
 import { create } from "zustand";
 import { useEditor } from "../editor-state";
 import { readableError } from "./errors";
@@ -380,7 +381,7 @@ export const chat = {
 
   send() {
     const { conversation, draft, agents, workingId } = get();
-    const { document } = useEditor.getState();
+    const document = documentInFront(useEditor.getState());
     const text = draft.text.trim();
     if ((!text && !draft.attachments.length) || draft.reading.length || workingId) return;
     if (agents[conversation.agent]?.kind !== "ready") return;

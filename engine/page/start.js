@@ -35,8 +35,8 @@ async function call(method, params, bytes) {
 }
 
 window.editorStateChanged = (json) => {
-  const { document, unsaved } = JSON.parse(json);
-  window.editorHost.publishState({ document, unsaved });
+  const { document, unsaved, home } = JSON.parse(json);
+  window.editorHost.publishState({ document, unsaved, home });
 };
 
 try {

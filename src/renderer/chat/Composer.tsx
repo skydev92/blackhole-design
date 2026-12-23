@@ -1,3 +1,4 @@
+import { documentInFront } from "@shared/editor";
 import { ArrowUp, Paperclip, Square } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { useEditor } from "../editor-state";
@@ -16,7 +17,7 @@ export function Composer() {
   const input = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const workingId = useChat((state) => state.workingId);
-  const open = useEditor((state) => state.document);
+  const open = useEditor(documentInFront);
   const running = workingId === conversation.id;
   const canSend = ready && !workingId && !draft.reading.length && Boolean(draft.text.trim() || draft.attachments.length);
 

@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::sync::{Arc, Weak};
 
 use base64::Engine as _;
@@ -16,6 +17,7 @@ const MAX_IMAGE_SCALE: f64 = 4.0;
 const MAX_LISTED: usize = 100;
 const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
 const CHANGED: &str = "the document changed";
+const GONE: &str = "this is no longer in the design";
 const BUSY: &str = "the person is in the middle of an edit in the editor";
 const PREVIEWING: &str = "the editor shows a preview, not the design itself; close it first";
 
@@ -129,11 +131,16 @@ pub fn publish_state(app: &FigApp, ctx: &egui::Context) {
 }
 
 fn edits(method: &str) -> bool {
-    matches!(method, "run" | "goTo")
+    matches!(method, "run" | "show" | "goTo")
+}
+
+fn drawing(app: &FigApp) -> bool {
+    let mut docs = app.session.docs.iter().enumerate();
+    app.session.tool.pen.is_some() && !docs.any(|(at, ds)| at != app.session.active && ds.interaction.is_some())
 }
 
 fn busy(app: &FigApp) -> bool {
-    app.session.tool.pen.is_some() || app.session.ds().is_ok_and(|ds| ds.interaction.as_ref().is_some_and(|i| i.control_click.is_none()))
+    drawing(app) || app.session.ds().is_ok_and(|ds| ds.interaction.as_ref().is_some_and(|i| i.control_click.is_none()))
 }
 
 fn finish_edit(app: &mut FigApp, params: &Value) -> Result<(), String> {
@@ -142,7 +149,7 @@ fn finish_edit(app: &mut FigApp, params: &Value) -> Result<(), String> {
         return Err(CHANGED.to_owned());
     }
     let typing = ds.text_edit.is_some();
-    if app.session.tool.pen.is_some() {
+    if drawing(app) {
         app.session.pen_finish().map_err(|e| e.to_string())?;
     }
     app.session.execute("text.endPreview", &json!({})).map_err(|e| e.to_string())?;
@@ -150,6 +157,31 @@ fn finish_edit(app: &mut FigApp, params: &Value) -> Result<(), String> {
         app.session.execute("text.edit.end", &json!({})).map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+fn show(app: &mut FigApp, params: &Value) -> Result<(), String> {
+    let ds = app.session.ds().map_err(|e| e.to_string())?;
+    if json!(key(ds)) != params["document"] {
+        return Err(CHANGED.to_owned());
+    }
+    let wanted = params["identity"].as_str().ok_or("`identity` must be text")?.to_owned();
+    if identity(ds.document_itself(), ds.page, &ds.selection).as_ref() == Some(&wanted) {
+        return Ok(());
+    }
+    let page = id_of(&params["page"]).ok_or("`page` must be a page id")?;
+    let layers: Vec<NodeId> = params["layers"].as_array().into_iter().flatten().filter_map(id_of).collect();
+    let doc = ds.document_itself();
+    if identity(doc, page, &layers).as_ref() != Some(&wanted) || layers.iter().any(|id| doc.page_of(*id) != Some(page)) {
+        return Err(GONE.to_owned());
+    }
+    app.session.execute("page.select", &json!({"id": page})).map_err(|e| e.to_string())?;
+    let select = if layers.is_empty() { "select.none" } else { "select.set" };
+    let ids = if layers.is_empty() { json!({}) } else { json!({"ids": layers}) };
+    app.session.execute(select, &ids).map_err(|e| e.to_string())?;
+    match app.session.ds() {
+        Ok(ds) if identity(ds.document_itself(), ds.page, &ds.selection).as_ref() == Some(&wanted) => Ok(()),
+        _ => Err(GONE.to_owned()),
+    }
 }
 
 fn exact(value: Value) -> Value {
@@ -175,12 +207,13 @@ fn answer(app: &mut FigApp, ctx: &egui::Context, method: &str, mut params: Value
     let version = ds.is_some_and(|ds| ds.preview.is_some()) && params["command"] != "version.exitPreview";
     let text_preview = ds.is_some_and(|ds| ds.text_preview.is_some());
     let shown = version && method == "image";
-    if !theme && (shown || (version || text_preview) && matches!(method, "run" | "inspect" | "goTo")) {
+    if !theme && (shown || (version || text_preview) && matches!(method, "run" | "show" | "inspect" | "goTo")) {
         return Err(PREVIEWING.to_owned());
     }
     let text = |value: Value| exact(value).to_string().into();
     match method {
         "finishEdit" => finish_edit(app, &params).map(|()| JsValue::NULL),
+        "show" => show(app, &params).map(|()| JsValue::NULL),
         "run" => {
             if !params["params"].is_object() {
                 return Err("`params` must be an object".to_owned());
@@ -272,7 +305,7 @@ fn image(app: &FigApp, params: &Value) -> Result<JsValue, String> {
 }
 
 fn painted_bounds(doc: &Document, page: NodeId) -> Option<Rect> {
-    let shown = doc.node(page)?.children.iter().filter(|id| doc.node(**id).is_some_and(|node| node.visible));
+    let shown = doc.node(page)?.children.iter().filter(|id| doc.node(**id).is_some_and(|node| node.visible && !node.is_mask && node.opacity > 0.0));
     shown.filter_map(|id| doc.world_render_bounds(*id)).reduce(|all, bounds| all.union(bounds))
 }
 
@@ -288,9 +321,17 @@ fn position(ds: &DocState) -> Value {
     exact(json!([key(ds), content(ds), ds.page, ds.selection]))
 }
 
+fn identity(doc: &Document, page: NodeId, layers: &[NodeId]) -> Option<String> {
+    let mut layers = layers.iter().map(|id| doc.node(*id).map(|node| (*id, node.guid))).collect::<Option<Vec<_>>>()?;
+    layers.sort_unstable();
+    let mut hasher = DefaultHasher::new();
+    (page, doc.node(page)?.guid, layers).hash(&mut hasher);
+    Some(format!("{:x}", hasher.finish()))
+}
+
 fn layer(doc: &Document, id: NodeId) -> Option<Value> {
     let node = doc.node(id)?;
-    Some(json!({"id": id, "guid": node.guid, "name": node.name, "kind": node.kind.type_name(), "bounds": doc.world_bounds(id).map(area_of)}))
+    Some(json!({"id": id, "name": node.name, "kind": node.kind.type_name(), "bounds": doc.world_bounds(id).map(area_of)}))
 }
 
 fn area_of(bounds: Rect) -> [f64; 4] {
@@ -302,7 +343,7 @@ fn state(app: &FigApp, ctx: &egui::Context) -> Value {
     CONTENTS.with_borrow_mut(|contents| contents.current.retain(|uid, _| docs.iter().any(|ds| ds.uid == *uid)));
     let unsaved = docs.iter().filter(|ds| ds.is_dirty()).map(|ds| ds.document_itself().name.as_str()).collect::<Vec<_>>();
     let Ok(ds) = app.session.ds() else {
-        return json!({"document": null, "unsaved": unsaved, "covered": true});
+        return json!({"document": null, "unsaved": unsaved, "home": app.ui.home, "covered": true});
     };
     let doc = ds.document_itself();
     let points = f64::from(ctx.zoom_factor());
@@ -311,6 +352,7 @@ fn state(app: &FigApp, ctx: &egui::Context) -> Value {
     exact(json!({
         "covered": app.canvas_covered(),
         "unsaved": unsaved,
+        "home": app.ui.home,
         "view": {
             "x": ds.view.cx,
             "y": ds.view.cy,
@@ -320,6 +362,7 @@ fn state(app: &FigApp, ctx: &egui::Context) -> Value {
         "document": {
             "key": key(ds),
             "position": position(ds),
+            "identity": identity(doc, ds.page, &ds.selection),
             "name": doc.name,
             "path": ds.path,
             "dirty": ds.is_dirty(),

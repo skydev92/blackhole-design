@@ -1,8 +1,9 @@
 import { EventEmitter } from "node:events";
+import type { MessageContext } from "@shared/chat";
 import type { EditorCommand, EditorDocument, EditorImage, EditorReply, EditorState, ImageRequest } from "@shared/editor";
 import { ipcMain, type WebContents } from "electron";
 
-const NO_DOCUMENT: EditorState = { document: null, unsaved: [] };
+const NO_DOCUMENT: EditorState = { document: null, unsaved: [], home: false };
 
 const at = (expected: EditorDocument | null | undefined) => (expected === undefined ? {} : { expected: expected?.position ?? null });
 
@@ -53,6 +54,10 @@ export class EditorBridge extends EventEmitter<{ state: [EditorState] }> {
 
   finishEdit(document: string) {
     return this.send("finishEdit", { document });
+  }
+
+  show({ documentKey, page, layers, identity }: Pick<MessageContext, "documentKey" | "page" | "layers" | "identity">) {
+    return this.send("show", { document: documentKey, page, layers, identity });
   }
 
   goTo(document: string, from: number, to: number) {
