@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
-import { basename, join, relative } from "node:path";
+import { join, relative } from "node:path";
 import type { AgentId } from "@shared/agent";
 import type { AgentEdit } from "@shared/chat";
 import { documentInFront, type EditorDocument, type OpenDocument } from "@shared/editor";
@@ -100,7 +100,7 @@ export class OutsideSession implements Worker {
   }
 
   private get place() {
-    return `${documentInFront(this.around.bridge.state)?.key} ${this.readings + (this.turn?.refreshes ?? 0)}`;
+    return JSON.stringify([documentInFront(this.around.bridge.state)?.position, this.readings + (this.turn?.refreshes ?? 0)]);
   }
 
   async allow(signal: AbortSignal) {
@@ -156,6 +156,7 @@ export class OutsideSession implements Worker {
     this.open.abort();
     this.turn?.stop();
     this.finish();
+    this.seen = null;
     this.state = "stopped";
     this.around.onChange();
   }
@@ -221,7 +222,7 @@ export class OutsideSession implements Worker {
     const files = folder === undefined ? "" : ` and the design files in ${short(folder)}`;
     const question = subject
       ? {
-          message: `${this.name}${folder === undefined ? "" : ` from ${basename(folder)}`} wants to use “${design?.name}”.`,
+          message: `${this.name}${folder === undefined ? "" : ` from ${short(folder)}`} wants to use “${design?.name}”.`,
           detail: "It can then read and change this design.",
         }
       : {
@@ -232,7 +233,7 @@ export class OutsideSession implements Worker {
               : `No design is open now. It can then read and change designs that you allow${files}.`,
         };
     const { signal } = this.open;
-    if (await this.around.questions.ask(`${agent} ${folder} ${subject}`, { agent, ...question }, signal))
+    if (await this.around.questions.ask(`${agent} ${folder} ${subject || design?.key}`, { agent, ...question }, signal))
       this.grant.give(design?.blank ? undefined : design?.key);
     else if (!signal.aborted) this.refused.add(subject);
   }

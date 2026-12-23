@@ -3,13 +3,16 @@ import type { OutsideQuestion } from "@shared/outside";
 
 type Open = OutsideQuestion & { subject: string; settle: (allowed: boolean) => void };
 
+const isSame = (one: Open, other: Open) => one.subject === other.subject && one.detail === other.detail;
+
 export class Questions {
   private open: Open[] = [];
 
   constructor(private readonly onChange: () => void) {}
 
   get list(): OutsideQuestion[] {
-    return this.open.map(({ settle: _settle, subject: _subject, ...question }) => question);
+    const first = this.open.filter((question) => question === this.open.find((other) => isSame(question, other)));
+    return first.map(({ settle: _settle, subject: _subject, ...question }) => question);
   }
 
   ask(subject: string, question: Omit<OutsideQuestion, "id">, signal: AbortSignal) {
@@ -31,7 +34,6 @@ export class Questions {
 
   answer(id: string, allowed: boolean) {
     const answered = this.open.find((question) => question.id === id);
-    const isSame = ({ subject, detail }: Open) => subject === answered?.subject && detail === answered.detail;
-    for (const question of this.open.filter(isSame)) question.settle(allowed);
+    for (const question of this.open.filter((other) => answered && isSame(answered, other))) question.settle(allowed);
   }
 }
