@@ -51,6 +51,10 @@ export class EditorBridge extends EventEmitter<{ state: [EditorState] }> {
     return this.send("run", { command, params, expected: expected?.position ?? null }, bytes) as Promise<EditorReply<T>>;
   }
 
+  finishEdit() {
+    return this.call<null>("finishEdit", {});
+  }
+
   goTo(document: string, from: number, to: number) {
     return this.call<null>("goTo", { document, from, to });
   }

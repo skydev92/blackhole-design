@@ -2,7 +2,9 @@ export type Area = [x: number, y: number, width: number, height: number];
 
 export type Edges = [left: number, top: number, right: number, bottom: number];
 
-export type LayerRef = { id: number; name: string; kind: string; bounds: Area | null };
+export type LayerId = number | string;
+
+export type LayerRef = { id: LayerId; name: string; kind: string; bounds: Area | null };
 
 export type EditorDocument = {
   key: string;
@@ -12,10 +14,10 @@ export type EditorDocument = {
   dirty: boolean;
   revision: number;
   undoable: number[];
-  page: { id: number; name: string };
+  page: { id: LayerId; name: string };
   pages: number;
   selected: LayerRef[];
-  selectedIds: number[];
+  selectedIds: LayerId[];
   selectedArea: Area | null;
 };
 
@@ -46,7 +48,7 @@ export type EditorApi = {
   getState(): Promise<EditorState>;
   onState(listener: (state: EditorState) => void): () => void;
   thumbnail(): Promise<Uint8Array | undefined>;
-  selectLayer(documentKey: string, layer: number): Promise<void>;
+  selectLayer(documentKey: string, layer: LayerId): Promise<void>;
   goToRevision(documentKey: string, from: number, to: number): Promise<void>;
 };
 
@@ -54,7 +56,7 @@ export type EditorImage = { area: Area; width: number; height: number; png: Uint
 
 export type ImageRequest = {
   area?: Area | undefined;
-  layer?: number | undefined;
+  layer?: LayerId | undefined;
   maxSide?: number;
   maxScale?: number;
 };

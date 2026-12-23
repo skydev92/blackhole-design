@@ -65,6 +65,22 @@ index 18fdd8b5..ea41374c 100644
      }
  }
  
+diff --git a/crates/engine/src/session/exec.rs b/crates/engine/src/session/exec.rs
+index e075f408..f4350fe4 100644
+--- a/crates/engine/src/session/exec.rs
++++ b/crates/engine/src/session/exec.rs
+@@ -664,7 +664,11 @@ impl Session {
+         // preview only restores the already-normalised document; normalising either again would
+         // detach it from the saved baseline.
+         if !Arc::ptr_eq(&ds.doc, bdoc) && !matches!(spec.id, "file.save" | "file.saveAs" | "version.exitPreview") {
++            let travelled = matches!(spec.id, "edit.undo" | "edit.redo").then(|| ds.doc.clone());
+             normalize(ds.doc_mut(), bdoc);
++            if let Some(step) = travelled.filter(|step| **step == *ds.doc) {
++                ds.doc = step;
++            }
+             if deletes {
+                 cmd::edit::report_orphaned_instances(result, bdoc, &ds.doc);
+             }
 diff --git a/crates/ui-egui/src/canvas.rs b/crates/ui-egui/src/canvas.rs
 index 6234efd8..37c02435 100644
 --- a/crates/ui-egui/src/canvas.rs

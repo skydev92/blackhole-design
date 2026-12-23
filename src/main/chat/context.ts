@@ -35,6 +35,7 @@ export async function thumbnail(bridge: EditorBridge) {
 const readable = (message: string) => new Error(message === DOCUMENT_CHANGED ? "The design changed just then. Try again." : message);
 
 export async function settle(bridge: EditorBridge, about: ContextRequest, signal?: AbortSignal) {
+  if (bridge.state.document) await bridge.finishEdit();
   const { document } = bridge.state;
   if (document?.key !== about.documentKey)
     throw new Error(`This message is about ${about.documentName}, which is not the design in front.`);

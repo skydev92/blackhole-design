@@ -1,4 +1,5 @@
 import type { AgentEvent, AgentId, FailureReason } from "./agent";
+import type { LayerId } from "./editor";
 
 export type Attachment = {
   id: string;
@@ -18,8 +19,8 @@ export type MessageContext = {
   summary: string;
   documentKey: string;
   documentName: string;
-  page: number;
-  layers: number[];
+  page: LayerId;
+  layers: LayerId[];
 };
 
 export type ContextRequest = MessageContext | (Pick<MessageContext, "documentKey" | "documentName"> & { position: unknown });
@@ -34,7 +35,7 @@ export type AgentEdit = {
   created?: boolean;
   mixed: boolean;
   pictures: { before: string | null; after: string } | null;
-  newLayers: { id: number; name: string }[];
+  newLayers: { id: LayerId; name: string }[];
 };
 
 export type AgentPart =

@@ -26,7 +26,6 @@ struct Call {
 struct Current {
     doc: Arc<Document>,
     id: u64,
-    steps: (usize, usize),
 }
 
 #[derive(Default)]
@@ -48,14 +47,13 @@ impl Contents {
 
     fn of(&mut self, ds: &DocState) -> u64 {
         let doc = ds.document_itself();
-        let steps = (ds.history.undo.len(), ds.history.redo.len());
         let current = self.current.get(&ds.uid);
         if let Some(current) = current
             && Arc::ptr_eq(&current.doc, doc)
         {
             return current.id;
         }
-        let same = current.filter(|current| current.steps == steps && ds.interaction.is_none() && *current.doc == **doc).map(|current| current.id);
+        let same = current.filter(|current| ds.interaction.is_none() && *current.doc == **doc).map(|current| current.id);
         let known = self.find(doc);
         let id = known.or(same).unwrap_or_else(|| {
             self.last += 1;
@@ -64,7 +62,7 @@ impl Contents {
         if known.is_none() {
             self.note(doc, id);
         }
-        self.current.insert(ds.uid, Current { doc: doc.clone(), id, steps });
+        self.current.insert(ds.uid, Current { doc: doc.clone(), id });
         id
     }
 }
