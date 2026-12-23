@@ -1,6 +1,6 @@
 # Blackhole Design: build plan
 
-Status: BD-1 to BD-8 and BD-10 are built and approved by Codex GPT-6.3-Astra at high effort. Each is a local branch, and nothing is merged or pushed. BD-9 has unsigned macOS installers. It still needs certificates, a Windows PC, and decision 3. A ticked box is built or checked on an Intel Mac. An open box says what is missing.
+Status: BD-1 to BD-8 and BD-10 are built and approved by Codex GPT-6.3-Astra at high effort. They are merged into the local `main`. Nothing is pushed. BD-9 has unsigned macOS installers. It still needs certificates, a Windows PC, and decision 3. A ticked box is built or checked on an Intel Mac. An open box says what is missing.
 
 Blackhole Design is an Electron app for macOS and Windows. FigCraft, the open-source design editor, fills the left of the window. A chat with Codex or Claude Code fills the right. You select a layer, or draw an area, and ask for a change. The agent edits the open design and replies with a before and after picture. One click undoes the whole reply.
 
