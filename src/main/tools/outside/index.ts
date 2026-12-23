@@ -84,7 +84,7 @@ export function serveOutside(window: BrowserWindow, bridge: EditorBridge, isRead
       if (signal.aborted) return failed(OPENING);
       await delay(LOOK_AGAIN);
     }
-    if (tokens.get(agent) !== token) return failed(DISCONNECTED);
+    if (closed.aborted || tokens.get(agent) !== token) return failed(DISCONNECTED);
     const session = sessionOf(agent, call);
     try {
       await session.permit(signal);

@@ -653,11 +653,10 @@ fn blank(ds: &DocState) -> bool {
     let mut fresh = Document::new(if is_board(doc) { "Untitled board" } else { "Untitled" });
     fresh.kind = doc.kind;
     for id in fresh.pages.clone() {
-        if let (Some(page), Some(own)) = (fresh.node_mut(id), doc.node(id))
-            && own.name == page.name
-            && own.children.is_empty()
-        {
-            *page = own.clone();
+        let (Some(page), Some(own)) = (fresh.node_mut(id), doc.node(id)) else { continue };
+        page.guid = own.guid;
+        if let (NodeKind::Page { background, .. }, NodeKind::Page { background: chosen, .. }) = (&mut page.kind, &own.kind) {
+            background.clone_from(chosen);
         }
     }
     ds.path.is_none() && !ds.is_dirty() && fresh == **doc
