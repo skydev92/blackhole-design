@@ -15,10 +15,27 @@ index c424dbc9..18fdd8b5 100644
          }
      });
 diff --git a/crates/ui-egui/src/canvas/board_facilitate.rs b/crates/ui-egui/src/canvas/board_facilitate.rs
-index cddf0138..c40873fb 100644
+index cddf0138..6a90827c 100644
 --- a/crates/ui-egui/src/canvas/board_facilitate.rs
 +++ b/crates/ui-egui/src/canvas/board_facilitate.rs
-@@ -114,8 +114,10 @@ fn people_and_share(app: &mut FigApp, ui: &mut Ui) {
+@@ -95,10 +95,12 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context, canvas: Rect) {
+ fn people_and_share(app: &mut FigApp, ui: &mut Ui) {
+     /// Avatars shown before the rest fold into a count.
+     const AVATARS: usize = 5;
+-    let others = app.session.live().peers.len().min(AVATARS);
+-    let w = crate::live::people_width(app, ui.ctx(), others);
+-    let (people, _) = ui.allocate_exact_size(vec2(w, CELL), egui::Sense::hover());
+-    crate::live::people_bar(app, ui, people);
++    if crate::ONLINE {
++        let others = app.session.live().peers.len().min(AVATARS);
++        let w = crate::live::people_width(app, ui.ctx(), others);
++        let (people, _) = ui.allocate_exact_size(vec2(w, CELL), egui::Sense::hover());
++        crate::live::people_bar(app, ui, people);
++    }
+     let tip = crate::shortcuts::tip(tr("Design panel"), "view.design");
+     if icons::button(ui, Icon::Panels, CELL, false, tip).clicked() {
+         // A narrow window shows one side panel at a time, opened as its own Design button does.
+@@ -114,8 +116,10 @@ fn people_and_share(app: &mut FigApp, ui: &mut Ui) {
          }
      }
      ui.add_space(4.0);
@@ -32,7 +49,7 @@ index cddf0138..c40873fb 100644
  
  fn timer_part(app: &mut FigApp, ui: &mut Ui, timer: Option<BoardTimer>, now: u64, editable: bool, t: &Tokens) {
 diff --git a/crates/ui-egui/src/dialogs.rs b/crates/ui-egui/src/dialogs.rs
-index 367f0244..337d552b 100644
+index 367f0244..5a6aede4 100644
 --- a/crates/ui-egui/src/dialogs.rs
 +++ b/crates/ui-egui/src/dialogs.rs
 @@ -182,10 +182,10 @@ fn about_body(ui: &mut egui::Ui, t: &Tokens) {
@@ -67,7 +84,18 @@ index 367f0244..337d552b 100644
      );
  }
  
-@@ -411,22 +408,24 @@ fn preferences(app: &mut FigApp, ui: &mut egui::Ui, t: &Tokens) {
+@@ -403,7 +400,9 @@ fn preferences(app: &mut FigApp, ui: &mut egui::Ui, t: &Tokens) {
+         crate::live::name_field(app, ui, egui::Id::unique("pref_user_name"), 160.0);
+     });
+     ui.add_space(4.0);
+-    pref_checks(app, ui, &[(tr("Follow when someone spotlights"), prefs.follow_spotlight, "pref.followSpotlight")]);
++    if crate::ONLINE {
++        pref_checks(app, ui, &[(tr("Follow when someone spotlights"), prefs.follow_spotlight, "pref.followSpotlight")]);
++    }
+     // Where the app registers itself as the opener of invite links (Windows).
+     if let Some(on) = app.session.invite_links_on() {
+         if crate::widgets::checkbox(ui, on, tr("Open invite links in FigCraft")) {
+@@ -411,22 +410,24 @@ fn preferences(app: &mut FigApp, ui: &mut egui::Ui, t: &Tokens) {
          }
          crate::widgets::label(ui, tr("figcraft:// links from a browser, chat or email open this app and join the session."), t.text_secondary);
      }
@@ -236,13 +264,26 @@ index 492e4011..69c574f3 100644
  #[cfg(not(target_arch = "wasm32"))]
  pub(crate) mod generate_vector;
 diff --git a/crates/ui-egui/src/menus.rs b/crates/ui-egui/src/menus.rs
-index e98a698f..1240458a 100644
+index e98a698f..d1e60487 100644
 --- a/crates/ui-egui/src/menus.rs
 +++ b/crates/ui-egui/src/menus.rs
-@@ -551,10 +551,22 @@ pub fn available(id: &str) -> bool {
+@@ -103,7 +103,7 @@ pub(crate) fn copy_file_id(app: &mut FigApp, uid: u64) {
+ /// Run a menu, shortcut or palette action by id: actions that need the UI (dialogs, panels, the
+ /// clipboard) are handled here, the rest go to the engine.
+ pub fn invoke(app: &mut FigApp, id: &str) {
+-    if dev_mode_refuses(app, id) {
++    if online_only(id) || dev_mode_refuses(app, id) {
+         return;
+     }
+     match id {
+@@ -551,10 +551,25 @@ pub fn available(id: &str) -> bool {
          && !platform_hides(id)
  }
  
++pub(crate) fn online_only(id: &str) -> bool {
++    !crate::ONLINE && (id.starts_with("collab.") || ONLINE_ONLY.contains(&id))
++}
++
 +const ONLINE_ONLY: &[&str] = &[
 +    "help.page",
 +    "help.checkForUpdates",
@@ -258,16 +299,28 @@ index e98a698f..1240458a 100644
  /// app nor see the file it saves, has no video encoder, and has no Agent tab to draw a vector with.
  fn platform_hides(id: &str) -> bool {
 -    cfg!(target_arch = "wasm32") && matches!(id, "image.editInPhotoCraft" | "motion.export" | "vector.generate")
-+    (!crate::ONLINE && (id.starts_with("collab.") || ONLINE_ONLY.contains(&id)))
-+        || cfg!(target_arch = "wasm32") && matches!(id, "image.editInPhotoCraft" | "motion.export" | "vector.generate")
++    online_only(id) || cfg!(target_arch = "wasm32") && matches!(id, "image.editInPhotoCraft" | "motion.export" | "vector.generate")
  }
  
  /// Whether this build runs plugins. The browser version has no plugin runtime (#2720): its main
 diff --git a/crates/ui-egui/src/panels/assets_panel.rs b/crates/ui-egui/src/panels/assets_panel.rs
-index f6c6b947..f6b9fcfe 100644
+index f6c6b947..37c2991e 100644
 --- a/crates/ui-egui/src/panels/assets_panel.rs
 +++ b/crates/ui-egui/src/panels/assets_panel.rs
-@@ -2165,7 +2165,7 @@ fn enabled_libraries(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
+@@ -2085,7 +2085,11 @@ fn enabled_libraries(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
+     let t = Tokens::get(ui.ctx());
+     title(ui, w, tr("Libraries in this file"));
+     if doc.libraries.enabled.is_empty() {
+-        hint(ui, tr("No libraries yet. Add a .figcraft file that was published as a library, or paste a team library's link."));
++        if crate::ONLINE {
++            hint(ui, tr("No libraries yet. Add a .figcraft file that was published as a library, or paste a team library's link."));
++        } else {
++            hint(ui, "No libraries yet. Add a .figcraft file that was published as a library.");
++        }
+     }
+     let (mut remove, mut swap) = (None, None);
+     let swappable = doc.libraries.enabled.len() > 1;
+@@ -2165,7 +2169,7 @@ fn enabled_libraries(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
      }
      // A file names its team libraries' servers: they are contacted only once you say so (#1097).
      let unchecked = doc.libraries.enabled.iter().any(|l| is_server_link(&l.path) && !app.session.library_allowed(&l.path));
@@ -276,7 +329,7 @@ index f6c6b947..f6b9fcfe 100644
          hint(ui, tr("This file uses team libraries on servers you haven't used here. They aren't contacted until you check them."));
          start_row(ui, |ui| {
              if crate::widgets::button(ui, tr("Check for updates"), false, true).clicked() && !crate::menus::dev_mode_refuses(app, CHECK) {
-@@ -2179,9 +2179,13 @@ fn enabled_libraries(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
+@@ -2179,9 +2183,13 @@ fn enabled_libraries(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
          add = crate::widgets::button(ui, tr("Add library file…"), false, true).clicked();
      });
      ui.add_space(4.0);
@@ -294,7 +347,7 @@ index f6c6b947..f6b9fcfe 100644
          && !crate::menus::dev_mode_refuses(app, ADD)
      {
 diff --git a/crates/ui-egui/src/panels/right.rs b/crates/ui-egui/src/panels/right.rs
-index 33df84df..5e8e7c45 100644
+index 33df84df..52083f9e 100644
 --- a/crates/ui-egui/src/panels/right.rs
 +++ b/crates/ui-egui/src/panels/right.rs
 @@ -180,9 +180,11 @@ pub fn right_panel(app: &mut FigApp, ui: &mut Ui) {
@@ -311,6 +364,29 @@ index 33df84df..5e8e7c45 100644
      // Play presents; its chevron opens the play menu (present, or preview in a pane).
      let play = Rect::from_min_size(pos2(share.min.x - 50.0, top.center().y - 14.0), vec2(42.0, 28.0));
      let (tri_r, chev_r) =
+@@ -197,7 +199,9 @@ pub fn right_panel(app: &mut FigApp, ui: &mut Ui) {
+     let c = tri.center();
+     ui.painter().add(egui::Shape::closed_line(vec![c + vec2(-5.0, -7.0), c + vec2(7.0, 0.0), c + vec2(-5.0, 7.0)], Stroke::new(1.4, t.icon)));
+     icons::paint(ui.painter(), Rect::from_center_size(play.center() + vec2(12.0, 0.0), vec2(10.0, 10.0)), Icon::Chevron, t.icon_secondary);
+-    crate::live::people_bar(app, ui, Rect::from_min_max(pos2(top.min.x + 12.0, top.min.y), pos2(play.min.x - 6.0, top.max.y)));
++    if crate::ONLINE {
++        crate::live::people_bar(app, ui, Rect::from_min_max(pos2(top.min.x + 12.0, top.min.y), pos2(play.min.x - 6.0, top.max.y)));
++    }
+     if presp.clicked() {
+         app.run("proto.present", json!({}));
+     }
+diff --git a/crates/ui-egui/src/panels/shortcuts_panel.rs b/crates/ui-egui/src/panels/shortcuts_panel.rs
+index a503ea02..135d7f7b 100644
+--- a/crates/ui-egui/src/panels/shortcuts_panel.rs
++++ b/crates/ui-egui/src/panels/shortcuts_panel.rs
+@@ -121,6 +121,7 @@ fn rows(group: Option<Group>, query: &str, platform: Platform) -> Vec<Row> {
+     let added = own.iter().copied().filter(|c| !KEYS.iter().any(|b| b.id == c.id));
+     let bound = KEYS.iter().map(|b| (b, own.iter().copied().find(|c| c.id == b.id))).chain(added.map(|c| (c, Some(c))));
+     let mut out: Vec<Row> = bound
++        .filter(|(b, _)| !crate::menus::online_only(b.id))
+         .map(|(b, mine)| (b, mine, i18n::command(b.id, b.title())))
+         .filter(|(b, _, label)| wanted(Some(b.group), label, b.title()))
+         .map(|(b, mine, label)| Row { id: Some(b.id), label, keys: shown(mine.unwrap_or(b).keys(platform), platform), custom: mine.is_some() })
 diff --git a/crates/ui-egui/src/theme.rs b/crates/ui-egui/src/theme.rs
 index 412e83f8..c660a0ec 100644
 --- a/crates/ui-egui/src/theme.rs
