@@ -6,12 +6,13 @@ import type { EditorBridge } from "../../editor/bridge";
 import { EditTurn } from "../edit-turn";
 import { editorTools } from "../editor-tools";
 import type { Tool } from "../server";
-import { chatApps, isWithin, ownFolder, rememberFolder } from "./access";
+import { chatApps, isWithin, rememberFolder } from "./access";
 
 export const AGENT_NAMES: Record<AgentId, string> = { claude: "Claude Code", codex: "Codex" };
 
 const WAITING =
   "The person has not answered yet. Tell them that Blackhole Design is asking for permission in its window, and call the tool again when they say that they answered.";
+const ENDED = "This chat has ended.";
 const REFUSED = "The person did not allow this. Do not try again. Ask them what they want to do.";
 
 const PICTURES = randomUUID();
@@ -46,7 +47,7 @@ export class Grant {
   }
 
   covers({ key, path, blank }: Pick<OpenDocument, "key" | "path" | "blank">) {
-    return blank || this.designs.has(key) || (path !== null && isWithin([this.folder, ownFolder()], path));
+    return blank || this.designs.has(key) || (path !== null && isWithin(this.folder, path));
   }
 }
 
@@ -91,6 +92,7 @@ export class OutsideSession {
         this.asking = undefined;
       });
       await orWaiting(this.asking, signal);
+      if (this.ended.signal.aborted) throw new Error(ENDED);
     }
     if (this.refused.has(subject)) throw new Error(REFUSED);
   }
@@ -109,7 +111,7 @@ export class OutsideSession {
               ? `It can then read the open design “${design.name}”${files}.`
               : `No design is open now. It can then read designs that you allow${files}.`,
         };
-    if (await this.ask(question, this.ended.signal)) this.grant.give(design?.key);
+    if (await this.ask(question, this.ended.signal)) this.grant.give(design?.blank ? undefined : design?.key);
     else if (!this.ended.signal.aborted) this.refused.add(subject);
   }
 

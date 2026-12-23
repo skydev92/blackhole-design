@@ -63,7 +63,7 @@ export function serveOutside(window: BrowserWindow, bridge: EditorBridge, isRead
     const known = sessions.get(key);
     if (known) return known;
     const folder = workFolder(given);
-    const place = `${agent} ${folder ?? ""}`;
+    const place = `${agent} ${folder ?? id}`;
     const grant = grants.get(place) ?? new Grant(agent, folder);
     grants.set(place, grant);
     const session = new OutsideSession(grant, bridge, ask);
@@ -136,7 +136,7 @@ export function serveOutside(window: BrowserWindow, bridge: EditorBridge, isRead
   let following = follow().catch((error: Error) => console.error("Other chat apps cannot connect.", error));
   const change = (apps: ReturnType<typeof chatApps>) => {
     saveChatApps(apps);
-    following = following.then(follow);
+    following = following.catch(() => undefined).then(follow);
     return following;
   };
   ipcMain.handle("outside:list", () => AGENT_IDS.filter((id) => chatApps()[id]));

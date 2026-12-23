@@ -10,7 +10,6 @@ type Access = { folders: string[] };
 export type ChatApps = Partial<Record<AgentId, Access>>;
 
 export const outsideDir = () => join(app.getPath("userData"), "outside");
-export const ownFolder = () => join(app.getPath("documents"), "Blackhole Design");
 
 const file = () => join(outsideDir(), "chat-apps.json");
 
@@ -61,13 +60,9 @@ export function workFolder(given: string) {
   return isWide ? undefined : folder;
 }
 
-export function isWithin(folders: (string | undefined)[], path: string) {
-  if (isNetworkPath(path)) return false;
+export function isWithin(folder: string | undefined, path: string) {
+  if (folder === undefined || isNetworkPath(path) || realPath(folder) !== folder) return false;
   const real = realPath(path);
-  return folders.some((folder) => {
-    if (folder === undefined || !isInside(realPath(folder), real)) return false;
-    return !relative(realPath(folder), real)
-      .split(sep)
-      .some((part) => part.startsWith("."));
-  });
+  const parts = relative(folder, real).split(sep);
+  return isInside(folder, real) && !parts.some((part) => part.startsWith("."));
 }

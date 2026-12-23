@@ -50,7 +50,7 @@ export const isLink = (file: string) => lstatSync(file, { throwIfNoEntry: false 
 
 const hasLink = (folder: string, file: string): boolean => isInside(folder, file) && (isLink(file) || hasLink(folder, dirname(file)));
 
-export const isNetworkPath = (file: string) => process.platform === "win32" && file.startsWith("\\\\");
+export const isNetworkPath = (file: string) => process.platform === "win32" && /^[\\/]{2}/.test(file);
 
 const isChosen = (file: string) => chosen.has(file) || settings().recentFiles.includes(file);
 
