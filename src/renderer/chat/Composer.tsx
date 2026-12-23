@@ -1,5 +1,5 @@
 import { documentInFront } from "@shared/editor";
-import { ArrowUp, Paperclip, Square, SquareDashedMousePointer } from "lucide-react";
+import { ArrowUp, FolderOpen, Paperclip, Square, SquareDashedMousePointer } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { useEditor } from "../editor-state";
 import { IconButton } from "../ui/IconButton";
@@ -7,6 +7,7 @@ import { AgentNotice } from "./AgentNotice";
 import { AgentPicker } from "./AgentPicker";
 import { AttachmentChip } from "./AttachmentChip";
 import { LiveContext } from "./ContextChip";
+import { ProjectChip } from "./ProjectChip";
 import { chat, sendsContext, useChat } from "./state";
 
 export function Composer() {
@@ -17,11 +18,12 @@ export function Composer() {
   const input = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const workingId = useChat((state) => state.workingId);
+  const choosing = useChat((state) => state.choosing);
   const open = useEditor(documentInFront);
   const area = useEditor((state) => state.area);
   const drawing = useEditor((state) => state.drawing);
   const running = workingId === conversation.id;
-  const canSend = ready && !workingId && !draft.reading.length && Boolean(draft.text.trim() || draft.attachments.length);
+  const canSend = ready && !workingId && !choosing && !draft.reading.length && Boolean(draft.text.trim() || draft.attachments.length);
 
   const asked = useChat((state) => state.asked);
   useEffect(() => {
@@ -55,8 +57,9 @@ export function Composer() {
           if (canSend) chat.send();
         }}
       >
-        {(draft.attachments.length + draft.reading.length > 0 || open) && (
+        {(draft.attachments.length + draft.reading.length > 0 || open || conversation.project) && (
           <div className="mb-1.5 flex max-h-32 flex-wrap gap-1.5 overflow-y-auto">
+            {conversation.project && <ProjectChip project={conversation.project} />}
             {open && <LiveContext document={open} area={area} included={sendsContext(draft, area)} />}
             {draft.attachments.map((attachment) => (
               <AttachmentChip key={attachment.id} attachment={attachment} onRemove={() => chat.detach(attachment)} />
@@ -104,6 +107,7 @@ export function Composer() {
               event.target.value = "";
             }}
           />
+          <IconButton label="Choose a project folder" icon={FolderOpen} onClick={() => void chat.chooseProject()} />
           <IconButton
             label={drawing ? "Stop marking an area" : "Mark an area"}
             icon={SquareDashedMousePointer}

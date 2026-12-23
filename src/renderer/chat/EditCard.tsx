@@ -36,7 +36,7 @@ function describe({ added, changed, removed, shown, documentName }: AgentEdit) {
 export function EditCard({ edit, messageId }: { edit: AgentEdit; messageId: string }) {
   const document = useEditor(documentInFront);
   const conversationId = useChat((state) => state.conversation.id);
-  const working = useChat((state) => state.workingId !== undefined);
+  const working = useChat((state) => state.workingId !== undefined || state.choosing);
   const canRetry = useCanRetry(messageId);
   const [problem, setProblem] = useState("");
   const position = positionOf(edit, document);

@@ -99,10 +99,10 @@ The agent cannot use a shell, the web, your other MCP servers or your files. Com
 
 ## Delivery
 
-Nine pull requests, in landing order.
+Ten pull requests, in landing order.
 
 ```
-BD-1 ─┬─ BD-2 ─┬─ BD-4 ─── BD-5 ─── BD-6 ─── BD-7 ─┬─ BD-9
+BD-1 ─┬─ BD-2 ─┬─ BD-4 ─── BD-5 ─── BD-6 ─── BD-7 ─┬─ BD-10 ─── BD-9
       │        └─ BD-8 ────────────────────────────┤
       └─ BD-3 ──── (BD-4 also needs BD-3) ─────────┘
 ```
@@ -202,6 +202,21 @@ Your rules exclude test files. Each pull request is checked with the type check,
 - [ ] Result: a person can download, install and update the app
 - [ ] Live: install on a clean Mac and a clean Windows PC, run the main path, then update from the previous version
 - [ ] Performance: installer size, and launch time on each system
+
+### BD-10. Design from a project folder
+
+You asked for this on 22 December 2026, while the other parts were in review.
+
+- [ ] Depends on: BD-4 and BD-7
+- [ ] Files: `src/main/tools/project-tools.ts`, `src/renderer/chat/ProjectChip.tsx`, `src/main/chat/index.ts`
+- [ ] Build: a folder button under the message box. The chat keeps the chosen folder, shows it as a chip, and a new chat starts with the same folder.
+- [ ] Build: three tools that both agents get: list the files, search in them, and read one file. A picture from the project, such as a logo, can go into the design.
+- [ ] Rule: the agent can only read. It cannot leave the folder, follow a link out of it, or see hidden files such as `.env`, keys, or installed packages.
+- [ ] Result: "Design the settings screen for this project" uses the project's own colours, fonts, texts and pictures
+- [ ] Live: choose a real project with Codex and with Claude Code, ask for a screen, and compare its colours and texts with the code. Try a link to a file outside the folder.
+- [ ] Performance: listing 20,000 files. Fail line: 1 s. Search. Fail line: 5 s.
+
+What the agent reads goes to OpenAI or Anthropic, the same as in their own apps.
 
 ## Limits to accept
 

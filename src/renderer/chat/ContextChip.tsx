@@ -46,7 +46,7 @@ function Chip({ label, detail, picture }: Pick<Subject, "label" | "detail"> & { 
   );
 }
 
-const CHIP = "flex h-8 min-w-0 max-w-64 items-center gap-2 rounded-lg border border-line bg-panel pr-2 pl-1";
+export const CHIP = "flex h-8 min-w-0 max-w-64 items-center gap-2 rounded-lg border border-line bg-panel pr-2 pl-1";
 
 export function SentContext({ context }: { context: MessageContext }) {
   const conversationId = useChat((state) => state.conversation.id);

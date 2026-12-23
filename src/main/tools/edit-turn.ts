@@ -62,7 +62,7 @@ export class EditTurn {
   constructor(
     readonly turnId: string,
     private readonly bridge: EditorBridge,
-    private readonly images: Map<string, string>,
+    private readonly images: Map<string, string | Uint8Array>,
     private readonly about: MessageContext | null | undefined,
     private seen: EditorDocument | null,
     private readonly leftOut: boolean,
@@ -156,18 +156,18 @@ export class EditTurn {
     });
   }
 
-  addImage(name: string, path: string) {
-    this.images.set(name, path);
+  addImage(name: string, picture: string | Uint8Array) {
+    this.images.set(name, picture);
   }
 
   async image(name: string) {
-    const path = this.images.get(name);
-    if (!path) {
+    const picture = this.images.get(name);
+    if (!picture) {
       const names = [...this.images.keys()].map((known) => JSON.stringify(known)).join(", ") || "none";
       throw new Error(`There is no picture called ${JSON.stringify(name)}. Available pictures: ${names}.`);
     }
-    const bytes = await this.bridge.upright(await readFile(path));
-    if (this.closed) throw new Error(ENDED);
+    const bytes = await this.bridge.upright(typeof picture === "string" ? await readFile(picture) : picture);
+    this.checkOpen();
     return bytes;
   }
 
@@ -242,8 +242,12 @@ export class EditTurn {
     return changedSince(document);
   }
 
-  private count() {
+  checkOpen() {
     if (this.closed) throw new Error(ENDED);
+  }
+
+  private count() {
+    this.checkOpen();
     if (++this.calls > MAX_CALLS) throw new Error(ENOUGH);
     if (this.leftOut) throw new Error(LEFT_OUT);
   }

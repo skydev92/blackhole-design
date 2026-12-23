@@ -85,8 +85,11 @@ export async function composeInput(turn: ChatTurn): Promise<AgentInput> {
   const images = [...of("image"), ...(sendsPages ? of("pdf") : [])].flatMap(({ agentFiles }) => agentFiles.map(path));
   const names = attachments.map(({ name }) => JSON.stringify(name)).join(", ");
   const context = turn.context;
+  const project =
+    turn.project &&
+    `Project folder: ${JSON.stringify(turn.project.name)}. Look at it with the project tools before you design something for it.`;
   return {
-    text: [turn.earlier, context?.summary, names && `Attached files: ${names}`, ...texts, turn.text].filter(Boolean).join("\n\n"),
+    text: [turn.earlier, project, context?.summary, names && `Attached files: ${names}`, ...texts, turn.text].filter(Boolean).join("\n\n"),
     images: [...[context?.file, context?.surroundings].flatMap((file) => (file ? [path(file)] : [])), ...images],
     documents: sendsPages ? [] : of("pdf").map(({ file }) => path(file)),
   };

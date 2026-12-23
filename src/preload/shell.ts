@@ -43,6 +43,7 @@ const chat: ChatApi = {
   discard: (conversationId, attachment) => ipcRenderer.invoke("chat:discard", conversationId, attachment),
   captureContext: (conversationId, about) => ipcRenderer.invoke("chat:capture-context", conversationId, about),
   cancelCapture: () => ipcRenderer.send("chat:cancel-capture"),
+  chooseProject: () => ipcRenderer.invoke("chat:choose-project"),
   showContext: (context) => ipcRenderer.invoke("chat:show-context", context),
   saveImage: (conversationId, file) => ipcRenderer.invoke("chat:save-image", conversationId, file),
   addImage: (conversationId, file) => ipcRenderer.invoke("chat:add-image", conversationId, file),

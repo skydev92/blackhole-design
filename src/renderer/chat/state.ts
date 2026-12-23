@@ -28,6 +28,7 @@ type ChatState = {
   notice: string | undefined;
   saveErrors: Record<string, string>;
   workingId: string | undefined;
+  choosing: boolean;
   asked: number;
 };
 
@@ -42,13 +43,14 @@ const newConversation = (previous?: Conversation): Conversation => ({
   agent: previous?.agent ?? "codex",
   models: previous?.models ?? {},
   sessions: {},
+  project: previous?.project,
   messages: [],
 });
 
 export const useCanRetry = (replyId: string) =>
   useChat(
-    ({ conversation, agents, workingId }) =>
-      !workingId && agents[conversation.agent]?.kind === "ready" && conversation.messages.at(-1)?.id === replyId,
+    ({ conversation, agents, workingId, choosing }) =>
+      !workingId && !choosing && agents[conversation.agent]?.kind === "ready" && conversation.messages.at(-1)?.id === replyId,
   );
 
 export const useChat = create<ChatState>()(() => ({
@@ -59,6 +61,7 @@ export const useChat = create<ChatState>()(() => ({
   notice: undefined,
   saveErrors: {},
   workingId: undefined,
+  choosing: false,
   asked: 0,
 }));
 
@@ -73,8 +76,8 @@ let draftNumber = 0;
 
 function show(conversation: Conversation) {
   const { conversation: previous, draft } = get();
-  openRequest++;
   draftNumber++;
+  dropChoice();
   drafts.set(previous.id, { ...draft, reading: [] });
   if (!previous.messages.length && (draft.text || draft.attachments.length)) unsent.push(previous);
   set({ conversation, draft: drafts.get(conversation.id) ?? EMPTY_DRAFT, notice: undefined });
@@ -97,10 +100,17 @@ function update(conversation: Conversation) {
   if (get().conversation.id === conversation.id) set({ conversation });
 }
 
-function configure(choice: Partial<Pick<Conversation, "agent" | "models">>) {
+function configure(choice: Partial<Pick<Conversation, "agent" | "models" | "project">>) {
   const next = { ...get().conversation, ...choice };
   update(next);
-  if (next.messages.length && !running.has(next.id)) void save(next);
+  if (!running.has(next.id)) {
+    if (next.messages.length) void save(next);
+    return;
+  }
+  if (preparing && "project" in choice && !choice.project) preparing.project = undefined;
+  const undone = [...undoing.values()].find(({ before }) => before.id === next.id);
+  const kept = preparing?.before ?? undone?.before ?? next;
+  if ("project" in choice && kept.messages.length) void save({ ...kept, project: choice.project });
 }
 
 function applyPart(parts: AgentPart[], part: AgentPart) {
@@ -173,7 +183,7 @@ function receive(turnId: string, event: ChatEvent) {
     const lostImage = parts.filter((part) => part.type === "text").find((part) => part.lost);
     const { [message.agent]: session, ...others } = earlier.before.sessions;
     const lost = event.outcome === "failed" && event.reason === "session-lost";
-    next = { ...earlier.before, sessions: lost || !session ? others : { ...others, [message.agent]: session } };
+    next = { ...earlier.before, project: next.project, sessions: lost || !session ? others : { ...others, [message.agent]: session } };
     if (get().conversation.id === next.id && event.outcome !== "stopped")
       set({ notice: event.outcome === "failed" ? event.message : (lostImage?.text ?? "The agent ended without an answer.") });
     putBack(earlier.redo);
@@ -266,7 +276,9 @@ async function undoEdits(question: UserMessage, replies: Conversation["messages"
 
 const uniqueById = (attachments: Attachment[]) => [...new Map(attachments.map((attachment) => [attachment.id, attachment])).values()];
 
-let preparing: { takeBack: (notice?: string) => void; sent: Promise<boolean> } | undefined;
+let preparing:
+  | { before: Conversation; project: Conversation["project"]; takeBack: (notice?: string) => void; sent: Promise<boolean> }
+  | undefined;
 
 type Redo = { restore: () => Promise<void>; release: () => Promise<void> };
 
@@ -302,11 +314,15 @@ async function start({ before, base, text, attachments, about, redo, onTakenBack
   };
   const { promise: sent, resolve: finish } = Promise.withResolvers<boolean>();
   const attempt = {
+    before,
+    project: base.project,
     sent,
     takeBack(notice?: string) {
       preparing = undefined;
+      const back = { ...before, project: running.get(id)?.project };
       running.delete(id);
-      update(before);
+      update(back);
+      if (back.messages.length && back.project !== before.project) void save(back);
       set({ workingId: undefined, notice });
       putBack(redo);
       onTakenBack?.();
@@ -344,6 +360,7 @@ async function start({ before, base, text, attachments, about, redo, onTakenBack
     attachments: uniqueById([...attachmentsOf(base.messages), ...attachments]),
     unsent: uniqueById([...attachmentsOf(unseen(base)), ...attachments]).map(({ id: attachment }) => attachment),
     context,
+    project: attempt.project,
   });
   finish(true);
 }
@@ -365,10 +382,10 @@ async function pagesOf(name: string, bytes: Uint8Array) {
 }
 
 async function resend(messageId: string, text: string) {
-  const { conversation, agents, workingId } = get();
+  const { conversation, agents, workingId, choosing } = get();
   const index = conversation.messages.findIndex(({ id }) => id === messageId);
   const message = conversation.messages[index];
-  if (message?.role !== "user" || workingId) return;
+  if (message?.role !== "user" || workingId || choosing) return;
   if (agents[conversation.agent]?.kind !== "ready" || (!text.trim() && !message.attachments.length)) return;
   const { agent } = conversation;
   const session = conversation.sessions[agent];
@@ -386,7 +403,7 @@ async function resend(messageId: string, text: string) {
     keepText();
     return set({ notice: "The editor could not undo the earlier reply. Finish your edit there, then send again." });
   }
-  if (get().conversation !== conversation || get().workingId) {
+  if (get().conversation !== conversation || get().workingId || get().choosing) {
     putBack(redo);
     return keepText();
   }
@@ -400,6 +417,16 @@ async function resend(messageId: string, text: string) {
     onTakenBack: keepText,
   });
 }
+
+let choice = 0;
+
+function dropChoice() {
+  choice++;
+  openRequest++;
+  set({ choosing: false });
+}
+
+const NO_FOLDER = "That folder could not be opened. Choose it again.";
 
 export const chat = {
   async init() {
@@ -471,6 +498,25 @@ export const chat = {
     }
   },
 
+  async chooseProject() {
+    dropChoice();
+    const mine = choice;
+    set({ choosing: true });
+    try {
+      const project = await window.chat.chooseProject();
+      if (mine !== choice) return;
+      if (project) configure({ project });
+      set(({ notice }) => ({ choosing: false, notice: notice === NO_FOLDER ? undefined : notice }));
+    } catch {
+      if (mine === choice) set({ choosing: false, notice: NO_FOLDER });
+    }
+  },
+
+  removeProject() {
+    dropChoice();
+    configure({ project: undefined });
+  },
+
   setContext: (withContext: boolean) => set(({ draft }) => ({ draft: { ...draft, withContext } })),
 
   setText: (text: string) => set(({ draft }) => ({ draft: { ...draft, text } })),
@@ -513,11 +559,11 @@ export const chat = {
   },
 
   send() {
-    const { conversation, draft, agents, workingId } = get();
+    const { conversation, draft, agents, workingId, choosing } = get();
     const document = documentInFront(useEditor.getState());
     const { area } = useEditor.getState();
     const text = draft.text.trim();
-    if ((!text && !draft.attachments.length) || draft.reading.length || workingId) return;
+    if ((!text && !draft.attachments.length) || draft.reading.length || workingId || choosing) return;
     if (agents[conversation.agent]?.kind !== "ready") return;
     set({ draft: EMPTY_DRAFT });
     void start({
@@ -550,16 +596,16 @@ export const chat = {
   },
 
   retry(replyId: string, redo?: Redo) {
-    const { conversation, agents, workingId } = get();
+    const { conversation, agents, workingId, choosing } = get();
     const message = questionOf(conversation, replyId);
-    if (!message || workingId || agents[conversation.agent]?.kind !== "ready") return putBack(redo);
+    if (!message || workingId || choosing || agents[conversation.agent]?.kind !== "ready") return putBack(redo);
     const { text, attachments, context } = message;
     void start({ before: conversation, base: conversation, text, attachments, about: context, redo });
   },
 
   sendToCodex(replyId: string, request: string) {
-    const { conversation, workingId } = get();
-    if (workingId) return;
+    const { conversation, workingId, choosing } = get();
+    if (workingId || choosing) return;
     const message = questionOf(conversation, replyId);
     const base: Conversation = { ...conversation, agent: "codex" };
     void start({ before: conversation, base, text: request, attachments: message?.attachments ?? [], about: message?.context });

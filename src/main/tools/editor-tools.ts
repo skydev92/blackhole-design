@@ -152,7 +152,7 @@ export function editorTools(bridge: EditorBridge, current: EditTurn | undefined)
     {
       name: "editor_place_image",
       description: [
-        "Put a picture into the design. `image` is the name of an attached image, or `created-1` for the first picture you created in this reply, `created-2` for the second.",
+        "Put a picture into the design. `image` is the name of an attached image, `created-1` for the first picture you created in this reply, `created-2` for the second, or `project:/` and the path of a project picture that you read with project_read.",
         "With `layer`, the picture replaces the one in that layer and keeps its crop. A layer without a picture gets one that fills it.",
         "Without `layer`, it becomes a new layer. If the person marked an area, the new layer fills exactly that area. Otherwise it fills the `area` you give. If you place a picture there again, it takes the place of the first one.",
         "If the picture shows more than the marked area, give `area` the place that the whole picture covers. The app then shows only the part inside the marked area.",

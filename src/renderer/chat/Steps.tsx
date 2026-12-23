@@ -16,6 +16,11 @@ const LABELS: Record<string, string> = {
   editor_look: "Look at the design",
   editor_find_commands: "Find the right tool",
   editor_place_image: "Place an image",
+  project_files: "List the project files",
+  project_search: "Search the project",
+  project_read: "Read a project file",
+  list_mcp_resources: "Look for resources",
+  list_mcp_resource_templates: "Look for resources",
 };
 
 const ACTIONS: Record<string, string> = {

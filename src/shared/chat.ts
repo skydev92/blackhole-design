@@ -65,6 +65,8 @@ export type Message = UserMessage | AgentMessage;
 
 export type AgentSession = { id: string; seen: number };
 
+export type Project = { path: string; name: string };
+
 export type Conversation = {
   id: string;
   title: string;
@@ -72,6 +74,7 @@ export type Conversation = {
   agent: AgentId;
   models: Partial<Record<AgentId, string>>;
   sessions: Partial<Record<AgentId, AgentSession>>;
+  project?: Project | undefined;
   messages: Message[];
 };
 
@@ -88,6 +91,7 @@ export type ChatTurn = {
   attachments: Attachment[];
   unsent: string[];
   context: MessageContext | null | undefined;
+  project: Project | undefined;
 };
 
 export type ChatEvent =
@@ -106,6 +110,7 @@ export type ChatApi = {
   discard(conversationId: string, attachment: Attachment): Promise<void>;
   captureContext(conversationId: string, about: ContextRequest): Promise<MessageContext>;
   cancelCapture(): void;
+  chooseProject(): Promise<Project | null>;
   showContext(context: MessageContext): Promise<void>;
   send(turn: ChatTurn): void;
   saveImage(conversationId: string, file: string): Promise<void>;

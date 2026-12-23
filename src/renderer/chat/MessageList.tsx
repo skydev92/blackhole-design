@@ -103,7 +103,7 @@ function CopyReply({ text }: { text: string }) {
 
 function CodexOffer({ request, messageId }: { request: string; messageId: string }) {
   const ready = useChat((state) => state.agents.codex?.kind === "ready");
-  const working = useChat((state) => state.workingId !== undefined);
+  const working = useChat((state) => state.workingId !== undefined || state.choosing);
   const latest = useChat((state) => state.conversation.messages.at(-1)?.id === messageId);
   if (!latest) return null;
   return (
@@ -189,7 +189,9 @@ export function MessageList() {
   const content = useRef<HTMLDivElement>(null);
   const [atBottom, setAtBottom] = useState(true);
   const { id, messages } = conversation;
-  const locked = useChat((state) => state.workingId !== undefined || state.agents[state.conversation.agent]?.kind !== "ready");
+  const locked = useChat(
+    (state) => state.workingId !== undefined || state.choosing || state.agents[state.conversation.agent]?.kind !== "ready",
+  );
   const empty = !messages.length;
 
   useLayoutEffect(() => {

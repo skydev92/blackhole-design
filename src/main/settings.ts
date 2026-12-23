@@ -7,6 +7,7 @@ export type Settings = Preferences & {
   layout: Layout;
   window: { width: number; height: number; maximized: boolean };
   recentFiles: string[];
+  projects: string[];
 };
 
 const THEMES: Theme[] = ["system", "light", "dark"];
@@ -17,6 +18,7 @@ const defaults: Settings = {
   layout: { chatWidth: CHAT_WIDTH.initial, chatOpen: true },
   window: { width: 1480, height: 940, maximized: false },
   recentFiles: [],
+  projects: [],
 };
 
 const file = () => join(app.getPath("userData"), "settings.json");
@@ -34,16 +36,18 @@ export function parsePreferences(value: unknown): Partial<Preferences> {
   return { ...(theme && THEMES.includes(theme) && { theme }), ...(typeof welcomed === "boolean" && { welcomed }) };
 }
 
+const paths = (value: unknown) => (Array.isArray(value) ? value.filter((path): path is string => typeof path === "string") : []);
+
 function load(): Settings {
   try {
     const raw = JSON.parse(readFileSync(file(), "utf8"));
-    const recentFiles = Array.isArray(raw.recentFiles) ? raw.recentFiles.filter((path: unknown) => typeof path === "string") : [];
     return {
       ...defaults,
       ...parsePreferences(raw),
       layout: parseLayout(raw.layout),
       window: { ...defaults.window, ...raw.window },
-      recentFiles,
+      recentFiles: paths(raw.recentFiles),
+      projects: paths(raw.projects),
     };
   } catch {
     return defaults;

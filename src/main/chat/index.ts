@@ -7,8 +7,10 @@ import { documentInFront, type EditorDocument } from "@shared/editor";
 import { type BrowserWindow, dialog, ipcMain } from "electron";
 import { Agents } from "../agents";
 import type { EditorBridge } from "../editor/bridge";
+import { settings, updateSettings } from "../settings";
 import { EditTurn } from "../tools/edit-turn";
 import { codexOffer, editorTools } from "../tools/editor-tools";
+import { ProjectFolder, projectOf, projectTools } from "../tools/project-tools";
 import { startToolServer } from "../tools/server";
 import { attach, attachedImages, composeInput } from "./attachments";
 import { captureContext, settle } from "./context";
@@ -26,11 +28,13 @@ import {
 
 export function serveChat(window: BrowserWindow, bridge: EditorBridge, publish: (turnId: string, event: ChatEvent) => void) {
   let current: EditTurn | undefined;
+  let project: ProjectFolder | undefined;
   let capture: AbortController | undefined;
   let captured = new Map<string, EditorDocument>();
   const tools = (path: string) => {
     const turn = current?.toolPath === path ? current : undefined;
-    return path.startsWith("/claude/") ? [...editorTools(bridge, turn), codexOffer(turn)] : editorTools(bridge, turn);
+    const shared = [...editorTools(bridge, turn), ...projectTools(bridge, turn, project)];
+    return path.startsWith("/claude/") ? [...shared, codexOffer(turn)] : shared;
   };
   const agents = new Agents(startToolServer(tools));
   serveConversationFiles();
@@ -84,6 +88,8 @@ export function serveChat(window: BrowserWindow, bridge: EditorBridge, publish: 
     if (current)
       return publish(turn.turnId, { type: "end", outcome: "failed", reason: "other", message: "Another chat is still working." });
     const seen = captured.get(turn.context?.summary ?? "") ?? documentInFront(bridge.state);
+    const chosen = turn.project && settings().projects.includes(turn.project.path) ? turn.project.path : undefined;
+    project = chosen === undefined ? undefined : new ProjectFolder(chosen);
     current = new EditTurn(turn.turnId, bridge, attachedImages(turn), turn.context, seen, !turn.context, async (png) => {
       const file = `${randomUUID()}.png`;
       await saveFile(turn.conversationId, file, png);
@@ -114,6 +120,13 @@ export function serveChat(window: BrowserWindow, bridge: EditorBridge, publish: 
     return context;
   });
   ipcMain.handle("chat:show-context", async (_event, context: MessageContext) => void (await settle(bridge, context)));
+  ipcMain.handle("chat:choose-project", async () => {
+    const { filePaths } = await dialog.showOpenDialog(window, { properties: ["openDirectory"], buttonLabel: "Use This Folder" });
+    if (!filePaths[0]) return null;
+    const project = await projectOf(filePaths[0]);
+    updateSettings({ projects: [project.path, ...settings().projects.filter((known) => known !== project.path)] });
+    return project;
+  });
   ipcMain.on("chat:cancel-capture", () => capture?.abort());
   ipcMain.handle("chat:add-image", async (_event, id: string, file: string) => {
     const document = documentInFront(bridge.state);
