@@ -57,6 +57,7 @@ const editor: EditorApi = {
   getState: () => ipcRenderer.invoke("editor:get-state"),
   onState: (listener) => subscribe("editor:state-changed", listener),
   thumbnail: () => ipcRenderer.invoke("editor:thumbnail"),
+  setArea: (change) => ipcRenderer.invoke("editor:set-area", change),
   showLayers: (documentKey, layers) => ipcRenderer.invoke("editor:show-layers", documentKey, layers),
   goToRevision: (documentKey, from, to) => ipcRenderer.invoke("editor:go-to", documentKey, from, to),
   holdUnsaved: (documentKey, held) => ipcRenderer.invoke("editor:hold", documentKey, held),

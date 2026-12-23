@@ -86,7 +86,7 @@ export async function composeInput(turn: ChatTurn): Promise<AgentInput> {
   const context = turn.context;
   return {
     text: [turn.earlier, context?.summary, names && `Attached files: ${names}`, ...texts, turn.text].filter(Boolean).join("\n\n"),
-    images: context?.file ? [path(context.file), ...images] : images,
+    images: [...[context?.file, context?.surroundings].flatMap((file) => (file ? [path(file)] : [])), ...images],
     documents: sendsPages ? [] : of("pdf").map(({ file }) => path(file)),
   };
 }

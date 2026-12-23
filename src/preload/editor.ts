@@ -6,6 +6,7 @@ let served = false;
 
 contextBridge.exposeInMainWorld("editorHost", {
   ask: () => ipcRenderer.send("editor:ask"),
+  publishArea: (state: object) => ipcRenderer.send("editor:area", state),
   publishState: (state: object) => ipcRenderer.send("editor:state", state),
   files: {
     read: (path: string) => ipcRenderer.sendSync("files:read", path),

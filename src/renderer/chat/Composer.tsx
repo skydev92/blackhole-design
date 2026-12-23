@@ -1,5 +1,5 @@
 import { documentInFront } from "@shared/editor";
-import { ArrowUp, Paperclip, Square } from "lucide-react";
+import { ArrowUp, Paperclip, Square, SquareDashedMousePointer } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { useEditor } from "../editor-state";
 import { IconButton } from "../ui/IconButton";
@@ -7,7 +7,7 @@ import { AgentNotice } from "./AgentNotice";
 import { AgentPicker } from "./AgentPicker";
 import { AttachmentChip } from "./AttachmentChip";
 import { LiveContext } from "./ContextChip";
-import { chat, useChat } from "./state";
+import { chat, sendsContext, useChat } from "./state";
 
 export function Composer() {
   const conversation = useChat((state) => state.conversation);
@@ -18,6 +18,8 @@ export function Composer() {
   const picker = useRef<HTMLInputElement>(null);
   const workingId = useChat((state) => state.workingId);
   const open = useEditor(documentInFront);
+  const area = useEditor((state) => state.area);
+  const drawing = useEditor((state) => state.drawing);
   const running = workingId === conversation.id;
   const canSend = ready && !workingId && !draft.reading.length && Boolean(draft.text.trim() || draft.attachments.length);
 
@@ -55,7 +57,7 @@ export function Composer() {
       >
         {(draft.attachments.length + draft.reading.length > 0 || open) && (
           <div className="mb-1.5 flex max-h-32 flex-wrap gap-1.5 overflow-y-auto">
-            {open && <LiveContext document={open} included={draft.withContext} />}
+            {open && <LiveContext document={open} area={area} included={sendsContext(draft, area)} />}
             {draft.attachments.map((attachment) => (
               <AttachmentChip key={attachment.id} attachment={attachment} onRemove={() => chat.detach(attachment)} />
             ))}
@@ -83,7 +85,7 @@ export function Composer() {
             void chat.attach(files);
           }}
           onKeyDown={(event) => {
-            if (event.key === "Escape" && running) chat.stop();
+            if (event.key === "Escape") return running && !drawing ? chat.stop() : (drawing || area) && void chat.drawArea(false);
             if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
             event.preventDefault();
             if (canSend) chat.send();
@@ -101,6 +103,13 @@ export function Composer() {
               void chat.attach([...(event.target.files ?? [])]);
               event.target.value = "";
             }}
+          />
+          <IconButton
+            label={drawing ? "Stop marking an area" : "Mark an area"}
+            icon={SquareDashedMousePointer}
+            pressed={drawing}
+            disabled={!open}
+            onClick={() => void chat.drawArea(!drawing)}
           />
           <AgentPicker />
           {running ? (

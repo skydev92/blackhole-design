@@ -12,7 +12,7 @@ import type {
   UserMessage,
 } from "@shared/chat";
 import { MAX_FILE_BYTES } from "@shared/chat";
-import { documentInFront } from "@shared/editor";
+import { type Area, documentInFront } from "@shared/editor";
 import { create } from "zustand";
 import { useEditor } from "../editor-state";
 import { readableError } from "./errors";
@@ -30,6 +30,8 @@ type ChatState = {
   workingId: string | undefined;
   asked: number;
 };
+
+export const sendsContext = ({ withContext }: Draft, area: Area | null) => withContext || area !== null;
 
 const EMPTY_DRAFT: Draft = { text: "", attachments: [], reading: [], withContext: true };
 
@@ -449,11 +451,20 @@ export const chat = {
     if (ready && agents[conversation.agent]?.kind !== "ready" && !conversation.messages.length) configure({ agent: ready });
   },
 
-  ask: () => set(({ draft, asked }) => ({ draft: { ...draft, withContext: true }, asked: asked + 1 })),
+  ask: () =>
+    set(({ draft, asked }) => ({
+      draft: { ...draft, withContext: draft.withContext || useEditor.getState().area === null },
+      asked: asked + 1,
+    })),
 
   async showContext(context: MessageContext) {
     set({ notice: undefined });
-    await window.chat.showContext(context).catch((error) => set({ notice: readableError(error) }));
+    try {
+      await window.chat.showContext(context);
+      if (context.area) chat.focus();
+    } catch (error) {
+      set({ notice: readableError(error) });
+    }
   },
 
   setContext: (withContext: boolean) => set(({ draft }) => ({ draft: { ...draft, withContext } })),
@@ -492,9 +503,15 @@ export const chat = {
 
   select: (agent: AgentId) => configure({ agent }),
 
+  async drawArea(drawing: boolean) {
+    set({ notice: undefined });
+    await window.editor.setArea({ drawing }).catch((error) => set({ notice: readableError(error) }));
+  },
+
   send() {
     const { conversation, draft, agents, workingId } = get();
     const document = documentInFront(useEditor.getState());
+    const { area } = useEditor.getState();
     const text = draft.text.trim();
     if ((!text && !draft.attachments.length) || draft.reading.length || workingId) return;
     if (agents[conversation.agent]?.kind !== "ready") return;
@@ -505,7 +522,8 @@ export const chat = {
       text,
       attachments: draft.attachments,
       about:
-        document && (draft.withContext ? { documentKey: document.key, documentName: document.name, position: document.position } : null),
+        document &&
+        (sendsContext(draft, area) ? { documentKey: document.key, documentName: document.name, position: document.position, area } : null),
       onTakenBack: () =>
         set(({ draft: newer }) => ({
           draft: {

@@ -50,3 +50,174 @@
     500 11px / 1 system-ui,
     sans-serif;
 }
+
+#area {
+  position: fixed;
+  touch-action: none;
+  overflow: hidden;
+  pointer-events: none;
+  font:
+    500 12px / 1 system-ui,
+    sans-serif;
+}
+
+#area.drawing {
+  pointer-events: auto;
+  cursor: crosshair;
+}
+
+#area.quiet *,
+#area.through,
+#area.through * {
+  pointer-events: none;
+}
+
+#area [hidden] {
+  display: none;
+}
+
+#area_hint,
+#area_label {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid #ffffff24;
+  background: #1f1f1ff2;
+  color: #ededed;
+  white-space: nowrap;
+}
+
+#area_hint {
+  top: 16px;
+  left: 50%;
+  height: 32px;
+  padding: 0 10px 0 12px;
+  border-radius: 10px;
+  box-shadow: 0 6px 20px #0000005c;
+  transform: translateX(-50%);
+}
+
+#area_hint kbd {
+  padding: 3px 5px;
+  border-radius: 5px;
+  background: #ffffff1a;
+  color: #a8a8a8;
+  font: inherit;
+  font-size: 11px;
+}
+
+#area_box {
+  position: absolute;
+  box-sizing: border-box;
+  outline: 1.5px dashed #ffffff;
+  box-shadow:
+    0 0 0 1.5px #1f1f1f,
+    inset 0 0 0 1px #1f1f1f66;
+}
+
+#area_box i {
+  position: absolute;
+  pointer-events: auto;
+}
+
+#area_box i[data-edge="n"],
+#area_box i[data-edge="s"] {
+  right: 0;
+  left: 0;
+  height: 10px;
+  cursor: ns-resize;
+}
+
+#area_box i[data-edge="e"],
+#area_box i[data-edge="w"] {
+  top: 0;
+  bottom: 0;
+  width: 10px;
+  cursor: ew-resize;
+}
+
+#area_box i[data-edge^="n"] {
+  top: -5px;
+}
+
+#area_box i[data-edge^="s"] {
+  bottom: -5px;
+}
+
+#area_box i[data-edge$="e"] {
+  right: -5px;
+}
+
+#area_box i[data-edge$="w"] {
+  left: -5px;
+}
+
+#area_box i[data-edge="nw"],
+#area_box i[data-edge="ne"],
+#area_box i[data-edge="se"],
+#area_box i[data-edge="sw"] {
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid #1f1f1f;
+  border-radius: 3px;
+  background: #ffffff;
+}
+
+#area_box i[data-edge="nw"],
+#area_box i[data-edge="se"] {
+  cursor: nwse-resize;
+}
+
+#area_box i[data-edge="ne"],
+#area_box i[data-edge="sw"] {
+  cursor: nesw-resize;
+}
+
+#area_label {
+  bottom: calc(100% + 8px);
+  gap: 4px;
+  height: 24px;
+  padding: 0 2px 0 8px;
+  border-radius: 7px;
+  pointer-events: auto;
+  cursor: move;
+}
+
+#area_label.inside {
+  bottom: auto;
+}
+
+#area_label button {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: #a8a8a8;
+  font:
+    400 15px / 1 system-ui,
+    sans-serif;
+  cursor: default;
+}
+
+#area_label button:hover {
+  background: #ffffff1a;
+  color: #ededed;
+}
+
+#area_label button:focus-visible {
+  outline: 2px solid #ee5e47;
+}
+
+#area.drawing #area_label {
+  display: none;
+}
+
+#area.quiet i,
+#area.quiet button {
+  visibility: hidden;
+  transition: visibility 0s 150ms;
+}

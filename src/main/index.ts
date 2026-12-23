@@ -1,6 +1,6 @@
 import { statSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { documentInFront, type LayerId } from "@shared/editor";
+import { type Area, documentInFront, type LayerId } from "@shared/editor";
 import type { Bounds, Layout, Preferences } from "@shared/shell";
 import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from "electron";
 import { applyTheme, followTheme, matchEditorTheme, windowColors } from "./appearance";
@@ -91,6 +91,10 @@ function openWindow() {
   bridge.on("state", (state) => send("editor:state-changed", state));
   ipcMain.handle("editor:get-state", () => bridge.state);
   ipcMain.handle("editor:thumbnail", () => thumbnail(bridge));
+  ipcMain.handle("editor:set-area", (_event, change: { drawing?: boolean; area?: Area }) => {
+    if (change.drawing) editor.focus();
+    return bridge.setArea(change);
+  });
   ipcMain.handle("editor:show-layers", async (_event, documentKey: string, layers: LayerId[]) => {
     const document = documentInFront(bridge.state);
     if (document?.key !== documentKey) throw new Error("That design is not in front.");

@@ -1,5 +1,5 @@
 import { assetUrl, type MessageContext } from "@shared/chat";
-import { documentInFront, type EditorDocument, type Subject, subjectOf } from "@shared/editor";
+import { type Area, documentInFront, type EditorDocument, type Subject, subjectOf } from "@shared/editor";
 import clsx from "clsx";
 import { File, Plus, X } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -8,9 +8,10 @@ import { chat, useChat } from "./state";
 
 const REFRESH_DELAY_MS = 60;
 
-function useThumbnail(document: EditorDocument) {
+function useThumbnail(document: EditorDocument, area: Area | null) {
   const [url, setUrl] = useState<string>();
-  const key = [document.key, document.revision, document.page.id, document.selectedIds].join();
+  const focused = useEditor((state) => state.focused);
+  const key = [document.key, document.revision, document.page.id, focused, area ?? document.selectedIds].join();
   useEffect(() => {
     if (!key) return;
     let current = true;
@@ -56,7 +57,7 @@ export function SentContext({ context }: { context: MessageContext }) {
   return (
     <button
       type="button"
-      aria-label={`Select this again, ${label}, ${detail}`}
+      aria-label={`${kind === "area" ? "Mark" : "Select"} this again, ${label}, ${detail}`}
       onClick={() => void chat.showContext(context)}
       className={clsx(CHIP, "hover:bg-hover")}
     >
@@ -65,17 +66,17 @@ export function SentContext({ context }: { context: MessageContext }) {
   );
 }
 
-export function LiveContext({ document, included }: { document: EditorDocument; included: boolean }) {
-  const { label, detail } = subjectOf(document);
-  const picture = useThumbnail(document);
+export function LiveContext({ document, area, included }: { document: EditorDocument; area: Area | null; included: boolean }) {
+  const { kind, label, detail } = subjectOf(document, area);
+  const picture = useThumbnail(document, area);
   const Icon = included ? X : Plus;
   return (
     <span className={clsx(CHIP, !included && "border-dashed opacity-60")}>
       <Chip label={label} detail={detail} picture={picture} />
       <button
         type="button"
-        aria-label={included ? `Do not send ${label}` : `Send ${label}`}
-        onClick={() => chat.setContext(!included)}
+        aria-label={kind === "area" ? "Remove the area" : included ? `Do not send ${label}` : `Send ${label}`}
+        onClick={() => (kind === "area" ? void chat.drawArea(false) : chat.setContext(!included))}
         className="grid size-5 shrink-0 place-items-center rounded text-tertiary hover:bg-hover hover:text-primary"
       >
         <Icon size={13} strokeWidth={2} />

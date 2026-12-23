@@ -1,4 +1,4 @@
-import { showAsk } from "./ask.js";
+import { followArea, setArea } from "./area.js";
 
 document.documentElement.dataset.started = "";
 
@@ -29,6 +29,7 @@ async function decode(bytes) {
 
 async function call(method, params, bytes) {
   if (method === "decode") return { result: await decode(bytes) };
+  if (method === "setArea") return { result: setArea(params) ?? null };
   const { result, error, state } = await window.editorCall(method, JSON.stringify(params), bytes ?? new Uint8Array());
   const { document: open, home } = JSON.parse(state);
   const document = home ? null : open;
@@ -40,11 +41,12 @@ async function call(method, params, bytes) {
 let published = "";
 
 window.editorStateChanged = (json) => {
-  const { view, covered, drawing, board, floating, ...state } = JSON.parse(json);
+  const latest = JSON.parse(json);
+  const { view, covered, drawing, working, typing, board, floating, ...state } = latest;
+  followArea(latest);
   const next = JSON.stringify(state);
   if (next !== published) window.editorHost.publishState(state);
   published = next;
-  showAsk({ ...state, view, covered, drawing, board, floating });
 };
 
 try {

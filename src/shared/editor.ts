@@ -10,6 +10,7 @@ export type EditorDocument = {
   key: string;
   position: unknown;
   identity: string;
+  pageIdentity: string;
   name: string;
   path: string | null;
   dirty: boolean;
@@ -22,11 +23,18 @@ export type EditorDocument = {
   selectedArea: Area | null;
 };
 
-export type EditorState = { document: EditorDocument | null; unsaved: string[]; home: boolean };
+export type EditorState = {
+  document: EditorDocument | null;
+  unsaved: string[];
+  home: boolean;
+  drawing: boolean;
+  area: Area | null;
+  focused?: LayerId | null;
+};
 
 export const documentInFront = ({ document, home }: EditorState) => (home ? null : document);
 
-export type Subject = { kind: "layers" | "document"; label: string; detail: string };
+export type Subject = { kind: "area" | "layers" | "document"; label: string; detail: string };
 
 const KINDS: Record<string, string> = {
   FRAME: "Frame",
@@ -40,7 +48,8 @@ const KINDS: Record<string, string> = {
   VECTOR: "Vector",
 };
 
-export function subjectOf({ name, page, selected, selectedIds }: EditorDocument): Subject {
+export function subjectOf({ name, page, selected, selectedIds }: EditorDocument, area: Area | null): Subject {
+  if (area) return { kind: "area", label: "Area", detail: `${area[2]} × ${area[3]}` };
   const [layer] = selected;
   if (!layer) return { kind: "document", label: page.name, detail: name };
   if (selectedIds.length === 1) return { kind: "layers", label: layer.name, detail: KINDS[layer.kind] ?? "Layer" };
@@ -51,6 +60,7 @@ export type EditorApi = {
   getState(): Promise<EditorState>;
   onState(listener: (state: EditorState) => void): () => void;
   thumbnail(): Promise<Uint8Array | undefined>;
+  setArea(change: { drawing?: boolean; area?: Area }): Promise<void>;
   showLayers(documentKey: string, layers: LayerId[]): Promise<void>;
   goToRevision(documentKey: string, from: number, to: number): Promise<void>;
   holdUnsaved(documentKey: string, held: boolean): Promise<void>;
@@ -81,6 +91,7 @@ export type Comparison = {
 };
 
 export const DOCUMENT_CHANGED = "the document changed";
+export const FOCUSED = "Leave Focus view to mark an area.";
 export const STOPPED = "the reply was stopped";
 export const NOTHING_TO_SHOW = "there is nothing to show";
 

@@ -92,7 +92,7 @@ export function serveChat(window: BrowserWindow, bridge: EditorBridge, publish: 
     const { signal } = capture;
     await swept;
     const document = await settle(bridge, about, signal);
-    const context = await captureContext(id, bridge, document, signal);
+    const context = await captureContext(id, bridge, document, about.area, signal);
     captured = new Map([[context.summary, document]]);
     return context;
   });

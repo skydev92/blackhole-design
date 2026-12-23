@@ -1,5 +1,5 @@
 import type { AgentEvent, AgentId, FailureReason } from "./agent";
-import type { LayerId, NamedLayers } from "./editor";
+import type { Area, LayerId, NamedLayers, Subject } from "./editor";
 
 export type Attachment = {
   id: string;
@@ -12,19 +12,21 @@ export type Attachment = {
 export const MAX_FILE_BYTES = 200 * 1024 * 1024;
 
 export type MessageContext = {
-  kind: "layers" | "document";
+  kind: Subject["kind"];
   label: string;
   detail: string;
   file?: string | undefined;
+  surroundings?: string | undefined;
   summary: string;
   documentKey: string;
   documentName: string;
   page: LayerId;
   layers: LayerId[];
   identity: string;
+  area: Area | null;
 };
 
-export type ContextRequest = MessageContext | (Pick<MessageContext, "documentKey" | "documentName"> & { position: unknown });
+export type ContextRequest = MessageContext | (Pick<MessageContext, "documentKey" | "documentName" | "area"> & { position: unknown });
 
 export type UserMessage = {
   role: "user";

@@ -6,8 +6,10 @@ use std::sync::{Arc, Weak};
 
 use base64::Engine as _;
 use figcraft_engine::board::is_board;
-use figcraft_engine::doc::geom::{Affine, Rect, Shape as _, Vec2, transform_rect_bbox};
-use figcraft_engine::doc::{Document, MaskType, Node, NodeId, NodeKind, Sizing};
+use figcraft_engine::doc::geom::kurbo::{Line, ParamCurve as _, PathSeg};
+use figcraft_engine::doc::geom::{Affine, BezPath, Point, Rect, Shape as _, Vec2, transform_rect_bbox};
+use figcraft_engine::doc::geometry::shape_path;
+use figcraft_engine::doc::{Document, MaskType, Node, NodeId, NodeKind, Sizing, each_repeat};
 use figcraft_engine::params::id_of;
 use figcraft_engine::{DocState, ToolId, all_commands};
 use figcraft_ui_egui::{FigApp, control};
@@ -17,11 +19,13 @@ use wasm_bindgen::{JsCast as _, JsValue, closure::Closure};
 const MAX_IMAGE_SIDE: f64 = 4096.0;
 const MAX_IMAGE_SCALE: f64 = 4.0;
 const MAX_LISTED: usize = 100;
+const MAX_COPIED: usize = 100_000;
 const MAX_DEPTH: u64 = 64;
 const RULER: f32 = 20.0;
 const EMPTY_PAGE: (f64, f64) = (960.0, 640.0);
 const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
 const CHANGED: &str = "the document changed";
+const FOCUSED: &str = "Leave Focus view to mark an area.";
 const GONE: &str = "this is no longer in the design";
 const NOT_IN_FRONT: &str = "no design is in front";
 const BUSY: &str = "the person is in the middle of an edit in the editor";
@@ -192,6 +196,9 @@ fn finish_edit(app: &mut FigApp, params: &Value) -> Result<(), String> {
         return Err(CHANGED.to_owned());
     }
     let typing = ds.text_edit.is_some();
+    if params["expected"].is_null() && (drawing(app) || ds.vector_edit.is_some()) {
+        return Err("Finish your path in the editor first.".to_owned());
+    }
     if drawing(app) {
         app.session.pen_finish().map_err(|e| e.to_string())?;
     }
@@ -218,6 +225,9 @@ fn show(app: &mut FigApp, params: &Value) -> Result<(), String> {
         return Ok(());
     }
     let page = id_of(&params["page"]).ok_or("`page` must be a page id")?;
+    if params["area"].is_array() && ds.page == page && ds.focused().is_some() {
+        return Err(FOCUSED.to_owned());
+    }
     if identity(doc, page, &layers).as_ref() != Some(&wanted) || layers.iter().any(|id| doc.page_of(*id) != Some(page)) {
         return Err(GONE.to_owned());
     }
@@ -249,7 +259,7 @@ fn answer(app: &mut FigApp, ctx: &egui::Context, method: &str, mut params: Value
     {
         return Err(CHANGED.to_owned());
     }
-    let about_front = matches!(method, "finishEdit" | "show" | "inspect" | "goTo") || method == "image" && params["revision"].is_null();
+    let about_front = matches!(method, "finishEdit" | "show" | "inspect" | "goTo" | "layersIn") || method == "image" && params["revision"].is_null();
     if about_front && front(app).is_none() {
         return Err(NOT_IN_FRONT.to_owned());
     }
@@ -265,6 +275,9 @@ fn answer(app: &mut FigApp, ctx: &egui::Context, method: &str, mut params: Value
         return Err(BUSY.to_owned());
     }
     let ds = app.session.ds().ok();
+    if method == "goTo" && ds.is_some_and(|ds| ds.vector_edit.is_some()) {
+        return Err(BUSY.to_owned());
+    }
     let version = ds.is_some_and(|ds| ds.preview.is_some()) && params["command"] != "version.exitPreview";
     let text_preview = ds.is_some_and(|ds| ds.text_preview.is_some());
     let shown = version && method == "image" && params["revision"].is_null();
@@ -311,6 +324,7 @@ fn answer(app: &mut FigApp, ctx: &egui::Context, method: &str, mut params: Value
         "cancelEdits" => Ok(JsValue::NULL),
         "hold" => hold(app, &params).map(|()| JsValue::NULL),
         "compare" => compare(app, &params).map(text),
+        "layersIn" => layers_in(app, &params).map(text),
         "goTo" => go_to(app, &params).map(|()| JsValue::NULL),
         "image" => image(app, &params),
         _ => Err(format!("unknown method `{method}`")),
@@ -469,12 +483,9 @@ fn image(app: &FigApp, params: &Value) -> Result<JsValue, String> {
     let current = params["revision"].is_null() && page == ds.page;
     let alone = layer.or_else(|| ds.focused().filter(|_| current));
     unmask(&mut doc, alone);
-    let area = match params["area"].as_array() {
-        Some(area) => match area.iter().filter_map(Value::as_f64).collect::<Vec<_>>()[..] {
-            [x, y, width, height] => [x, y, width, height],
-            _ => return Err("`area` needs four numbers".to_owned()),
-        },
-        None => {
+    let area = match &params["area"] {
+        area if !area.is_null() => read_area(area)?,
+        _ => {
             let bounds = match alone {
                 Some(id) => layer_bounds(&doc, id),
                 None => painted_bounds(&doc, doc.node(page).map_or(&[], |page| &page.children)),
@@ -575,7 +586,131 @@ fn covered(app: &FigApp, ctx: &egui::Context, ds: &DocState) -> bool {
     let ui = &app.ui;
     let menu = ui.main_menu || ui.context_menu.is_some() || ui.tool_flyout.is_some() || ui.palette.is_some() || ui.picker.is_some() || egui::Popup::is_any_open(ctx);
     let posed = ds.preview.is_some() || ds.text_preview.is_some() || ui.motion_open;
-    app.canvas_covered() || menu || posed || ui.preview.is_some() || ui.crop.is_some() || ds.view.ui_hidden || ds.text_edit.is_some() || busy(app) || ctx.input(|input| input.pointer.any_down())
+    app.canvas_covered() || menu || posed || ui.preview.is_some() || ui.crop.is_some() || ds.view.ui_hidden
+}
+
+fn working(app: &FigApp, ctx: &egui::Context, ds: &DocState) -> bool {
+    ds.text_edit.is_some() || ds.vector_edit.is_some() || busy(app) || ctx.input(|input| input.pointer.any_down())
+}
+
+fn box_around(area: Rect, transform: Affine) -> Rect {
+    let corners = [(area.x0, area.y0), (area.x1, area.y0), (area.x1, area.y1), (area.x0, area.y1)].map(|corner| transform * Point::from(corner));
+    corners.into_iter().fold(Rect::from_points(corners[0], corners[0]), |bounds, corner| bounds.union_pt(corner))
+}
+
+fn overlap(a: Rect, b: Rect) -> bool {
+    a.x0 <= b.x1 && a.x1 >= b.x0 && a.y0 <= b.y1 && a.y1 >= b.y0
+}
+
+fn touches(path: &BezPath, area: Rect) -> bool {
+    let corners = [(area.x0, area.y0), (area.x1, area.y0), (area.x1, area.y1), (area.x0, area.y1)].map(Point::from);
+    let edges = [0, 1, 2, 3].map(|at| Line::new(corners[at], corners[(at + 1) % 4]));
+    let crosses = |part: PathSeg| area.contains(part.start()) || area.contains(part.end()) || edges.iter().any(|edge| !part.intersect_line(*edge).is_empty());
+    path.segments().any(crosses) || path.winding(corners[0]) != 0
+}
+
+fn outline(doc: &Document, node: &Node) -> Option<BezPath> {
+    shape_path(node).map(|path| doc.world_transform(node.id) * path)
+}
+
+fn shown_by(doc: &Document, mask: &Node, area: Rect) -> Option<Rect> {
+    let shows = mask.mask_type == MaskType::Vector || mask.opacity > 0.0 && (!mask.children.is_empty() || !mask.draws_nothing());
+    let spills = |node: &Node| node.has_visible_stroke() || node.effects.iter().any(|effect| effect.visible);
+    if mask.mask_type != MaskType::Vector && doc.subtree(mask.id).into_iter().filter_map(|id| doc.node(id)).any(|node| node.id != mask.id || spills(node) || matches!(node.kind, NodeKind::Text(_))) {
+        let bounds = figcraft_render::paint_bounds(doc, mask.id).filter(|bounds| shows && overlap(*bounds, area))?;
+        return Some(bounds.intersect(area));
+    }
+    let world = doc.world_transform(mask.id);
+    let path = figcraft_render::subtree_outline(doc, mask, 0).filter(|_| shows).map(|(path, _)| world * path)?;
+    let bounds = path.bounding_box();
+    (overlap(bounds, area) && touches(&path, area)).then(|| bounds.intersect(area))
+}
+
+fn in_copies(doc: &Document, node: &Node, area: Rect) -> Vec<Rect> {
+    let world = doc.world_transform(node.id);
+    if doc.shown_repeat(node).is_none() || !world.determinant().is_normal() {
+        return vec![area];
+    }
+    let Some(own) = node.children.iter().filter_map(|id| figcraft_render::paint_bounds(doc, *id)).reduce(|a, b| a.union(b)) else { return Vec::new() };
+    let mut parts = Vec::new();
+    each_repeat(doc, node, |copy| {
+        if copy.determinant().is_normal() {
+            parts.push(box_around(area, world * copy.inverse() * world.inverse()));
+        }
+    });
+    parts.retain(|part| overlap(*part, own));
+    let whole = parts.iter().copied().find(|part| part.contains_rect(own));
+    whole.map_or(parts, |part| vec![part])
+}
+
+fn runs(doc: &Document, parent: &Node) -> Vec<std::ops::Range<usize>> {
+    if parent.is_page() { (0..parent.children.len()).map(|index| index..index + 1).collect() } else { doc.paint_runs(parent) }
+}
+
+fn touched(doc: &Document, page: NodeId, area: Rect) -> Vec<NodeId> {
+    let mut found = Vec::new();
+    let mut seen = HashSet::new();
+    let mut waiting = vec![(page, area)];
+    let mut room = MAX_COPIED;
+    while let Some((id, area)) = waiting.pop() {
+        let Some(node) = doc.node(id).filter(|node| node.visible) else { continue };
+        let mut inside = area;
+        if id != page {
+            let reach = node.outline_reach();
+            let (shape, world) = (node.local_rect().inflate(reach, reach), doc.world_transform(id));
+            let turned = world.determinant().is_normal().then(|| box_around(area, world.inverse()));
+            let nominal = overlap(box_around(shape, world), area) && turned.is_none_or(|area| overlap(shape, area));
+            let spills = matches!(node.kind, NodeKind::Text { .. }) || node.effects.iter().any(|effect| effect.visible) || doc.shown_repeat(node).is_some();
+            let meets = nominal || spills && figcraft_render::paint_bounds(doc, id).is_some_and(|bounds| overlap(bounds, area));
+            if meets && seen.insert(id) {
+                found.push(id);
+            }
+            if node.clip && node.kind.is_frame_like() {
+                let content = box_around(node.local_rect(), world);
+                if !overlap(content, area) || outline(doc, node).is_some_and(|path| !touches(&path, area)) {
+                    continue;
+                }
+                inside = content.intersect(area);
+            }
+        }
+        if node.hides_contents() {
+            continue;
+        }
+        let mut parts = in_copies(doc, node, inside);
+        if parts.len() > 1 {
+            let copied = parts.len().saturating_mul(doc.subtree(id).len());
+            if copied > room {
+                parts = parts.into_iter().reduce(|a, b| a.union(b)).into_iter().collect();
+            } else {
+                room -= copied;
+            }
+        }
+        let mut children = Vec::new();
+        for inside in parts {
+            for run in runs(doc, node) {
+                let ids = node.children.get(run).unwrap_or_default();
+                let mask = ids.first().and_then(|id| doc.node(*id)).filter(|first| first.is_mask && first.visible);
+                let part = mask.map_or(Some(inside), |mask| shown_by(doc, mask, inside));
+                children.extend(ids.iter().filter_map(|id| if mask.is_some_and(|mask| mask.id == *id) { Some((*id, inside)) } else { Some((*id, part?)) }));
+            }
+        }
+        waiting.extend(children.into_iter().rev());
+    }
+    found
+}
+
+fn layers_in(app: &FigApp, params: &Value) -> Result<Value, String> {
+    let ds = app.session.ds().map_err(|e| e.to_string())?;
+    let doc = ds.document_itself();
+    let [x, y, width, height] = read_area(&params["area"])?;
+    let found = touched(doc, ds.page, Rect::new(x, y, x + width, y + height));
+    let listed: Vec<Value> = found.iter().rev().take(MAX_LISTED).filter_map(|id| layer(doc, *id)).collect();
+    Ok(json!({"count": found.len(), "layers": listed}))
+}
+
+fn read_area(value: &Value) -> Result<[f64; 4], String> {
+    let numbers: Vec<f64> = value.as_array().into_iter().flatten().filter_map(Value::as_f64).collect();
+    numbers.try_into().map_err(|_| "`area` needs four numbers".to_owned())
 }
 
 fn area_of(bounds: Rect) -> [f64; 4] {
@@ -620,9 +755,12 @@ fn state(app: &FigApp, ctx: &egui::Context) -> Value {
     let canvas = [canvas.min.x, canvas.min.y, canvas.max.x, canvas.max.y].map(|side| f64::from(side) * points);
     exact(json!({
         "covered": covered(app, ctx, ds),
+        "focused": ds.focused(),
         "drawing": draws(app, ds),
         "board": is_board(doc),
         "floating": floating(app, ctx, bottom, points),
+        "working": working(app, ctx, ds),
+        "typing": ctx.text_edit_focused(),
         "unsaved": unsaved,
         "home": away(app) || ds.preview.is_some(),
         "view": {
@@ -636,6 +774,7 @@ fn state(app: &FigApp, ctx: &egui::Context) -> Value {
             "key": key(ds),
             "position": position(ds),
             "identity": identity(doc, ds.page, &ds.selection),
+            "pageIdentity": identity(doc, ds.page, &[]),
             "name": doc.name,
             "path": ds.path,
             "dirty": ds.is_dirty(),

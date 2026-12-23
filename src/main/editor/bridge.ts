@@ -1,9 +1,20 @@
 import { EventEmitter } from "node:events";
 import type { MessageContext } from "@shared/chat";
-import type { Comparison, EditorCommand, EditorDocument, EditorImage, EditorReply, EditorState, ImageRequest } from "@shared/editor";
-import { ipcMain, type WebContents } from "electron";
+import type {
+  Area,
+  Comparison,
+  EditorCommand,
+  EditorDocument,
+  EditorImage,
+  EditorReply,
+  EditorState,
+  ImageRequest,
+  LayerId,
+  LayerRef,
+} from "@shared/editor";
+import { type IpcMainEvent, ipcMain, type WebContents } from "electron";
 
-const NO_DOCUMENT: EditorState = { document: null, unsaved: [], home: false };
+const NO_DOCUMENT: EditorState = { document: null, unsaved: [], home: false, drawing: false, area: null };
 
 const at = (expected: EditorDocument | null | undefined) => (expected === undefined ? {} : { expected: expected?.position ?? null });
 
@@ -24,9 +35,11 @@ export class EditorBridge extends EventEmitter<{ state: [EditorState] }> {
       this.pending.delete(id);
       waiting.resolve(reply ?? { error: "The editor sent an unreadable reply." });
     });
-    ipcMain.on("editor:state", (event, state: EditorState) => {
-      if (event.sender === this.contents) this.setState(state);
-    });
+    const follow = (event: IpcMainEvent, change: Partial<EditorState>) => {
+      if (event.sender === this.contents) this.setState({ ...this.state, ...change });
+    };
+    ipcMain.on("editor:state", follow);
+    ipcMain.on("editor:area", follow);
   }
 
   get running() {
@@ -56,8 +69,8 @@ export class EditorBridge extends EventEmitter<{ state: [EditorState] }> {
     return this.send("finishEdit", { document, ...(expected !== undefined && { expected }) });
   }
 
-  show({ documentKey, page, layers, identity }: Pick<MessageContext, "documentKey" | "page" | "layers" | "identity">) {
-    return this.send("show", { document: documentKey, page, layers, identity });
+  show({ documentKey, page, layers, identity, area }: Pick<MessageContext, "documentKey" | "page" | "layers" | "identity" | "area">) {
+    return this.send("show", { document: documentKey, page, layers, identity, area });
   }
 
   closeLayers() {
@@ -74,6 +87,14 @@ export class EditorBridge extends EventEmitter<{ state: [EditorState] }> {
 
   compare(document: string, from: number, to: number) {
     return this.call<Comparison>("compare", { document, from, to });
+  }
+
+  setArea(change: { drawing?: boolean; area?: Area | null; document?: string; page?: LayerId }) {
+    return this.call<void>("setArea", change);
+  }
+
+  layersIn(expected: EditorDocument, area: Area) {
+    return this.call<{ count: number; layers: LayerRef[] }>("layersIn", { area, ...at(expected) });
   }
 
   image({ expected, ...request }: ImageRequest & { expected?: EditorDocument | null } = {}) {
