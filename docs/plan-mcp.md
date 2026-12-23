@@ -1,6 +1,6 @@
 # Use Blackhole Design from Claude Code and Codex: build plan
 
-Status: plan only. Nothing is built. Work starts when you say go.
+Status: BD-11 to BD-14 are built and approved by Codex GPT-6.3-Astra at high effort. Each is a local branch, and nothing is merged or pushed. A ticked box is built or checked on an Intel Mac. An open box says what is missing. BD-12 and BD-14 wait for your review of the interface.
 
 After this work, people can use Blackhole Design in two ways:
 
@@ -127,83 +127,82 @@ Your rules exclude test files. Each pull request is checked with the type check,
 
 ### BD-11. Connect and read
 
-- [ ] Depends on: `main`
-- [ ] Files: `helper/` (Rust), `src/main/tools/server.ts`, `src/main/tools/outside/`, `src/main/editor/bridge.ts`, `src/main/index.ts`, `src/main/settings.ts`, `engine/overlay/`, `scripts/`, `electron-builder.yml`, `release.yml`
-- [ ] Build: the helper, the separate entry with its own token, and sessions. Off by default. It turns on when a chat app is added.
-- [ ] Build: adding and removing a chat app, without a button until BD-14
-- [ ] Build: a list of the open designs with fixed keys from the editor's bridge, in `engine/overlay/`. It also works while Home is in front.
-- [ ] Build: the four tools that only read, which are `app_status`, `editor_context`, `editor_look` and `editor_find_commands`. They get a session of their own, because today they work only during a reply in the app.
-- [ ] Build: the permission question, as a plain system window for now. Nothing is readable before you allow it, not even the names of open designs.
-- [ ] Build: a start in the background. The window does not take the focus. A call waits until the editor is ready and any question about recovered work is answered.
-- [ ] Build: the app copies the helper to its data folder at each start and writes down where the app is, so an update does not break the connection. If you move the app while it is closed, the helper asks you to open it once. On Windows, a running helper is renamed first, because it cannot be replaced.
-- [ ] Rule: only a tool call may open the app
-- [ ] Rule: a request without the right token, or from a web page, is refused
-- [ ] Rule: the helper and the app compare their tool lists. After an update, an old helper says that the chat needs a restart.
-- [ ] Result: Claude Code and Codex can see the open design from their own chat
-- [ ] Live: start a chat with the app closed and confirm that it stays closed. Make two first calls at the same moment and confirm that one app opens. Restart the app during a chat. End the app during a call.
-- [ ] Live: remove the chat app while a helper runs with the old token. Its calls are refused, and a reply in the app's chat still finishes.
-- [ ] Live: with two designs open, confirm that the second one's name, content and picture stay hidden. Repeat it with Home in front.
-- [ ] Live: remove one chat app, and confirm that its helper is refused while the other chat app still works
-- [ ] Live, with you: one reading call from the real Claude desktop app and one from the real Codex desktop app. This changes your setup, so I ask first and remove it afterwards.
-- [ ] Live: the packaged helper answers on each system that we build for. An Intel Mac is here. Apple silicon and Windows wait for BD-9.
-- [ ] Performance: first call with the app closed, without the question. Fail line: 6 s. Trial value: 2.4 to 2.9 s. Time that the helper adds to a call. Fail line: 20 ms.
+- [x] Depends on: `main`
+- [x] Files: `helper/` (Rust), `src/main/tools/server.ts`, `src/main/tools/outside/`, `src/main/editor/bridge.ts`, `src/main/index.ts`, `src/main/settings.ts`, `engine/overlay/`, `scripts/`, `electron-builder.yml`, `release.yml`
+- [x] Build: the helper, the separate entry with its own token, and sessions. Off by default. It turns on when a chat app is added.
+- [x] Build: adding and removing a chat app, without a button until BD-14
+- [x] Build: a list of the open designs with fixed keys from the editor's bridge, in `engine/overlay/`. It also works while Home is in front.
+- [x] Build: the four tools that only read, which are `app_status`, `editor_context`, `editor_look` and `editor_find_commands`. They get a session of their own, because today they work only during a reply in the app.
+- [x] Build: the permission question, as a plain system window for now. Nothing is readable before you allow it, not even the names of open designs.
+- [x] Build: a start in the background. The window does not take the focus. A call waits until the editor is ready and any question about recovered work is answered.
+- [x] Build: the app copies the helper to its data folder at each start and writes down where the app is, so an update does not break the connection. If you move the app while it is closed, the helper asks you to open it once. On Windows, a running helper is renamed first, because it cannot be replaced.
+- [x] Rule: only a tool call may open the app
+- [x] Rule: a request without the right token, or from a web page, is refused
+- [x] Rule: the helper and the app compare their tool lists. After an update, an old helper says that the chat needs a restart.
+- [x] Result: Claude Code and Codex can see the open design from their own chat
+- [x] Live: start a chat with the app closed and confirm that it stays closed. Make two first calls at the same moment and confirm that one app opens. Restart the app during a chat. End the app during a call.
+- [x] Live: remove the chat app while a helper runs with the old token. Its calls are refused, and a reply in the app's chat still finishes.
+- [x] Live: with two designs open, confirm that the second one's name, content and picture stay hidden. Repeat it with Home in front.
+- [x] Live: remove one chat app, and confirm that its helper is refused while the other chat app still works
+- [ ] Live, with you: one reading call from the real Claude desktop app and one from the real Codex desktop app. This changes your setup, so I ask first and remove it afterwards. Open: the engines that both desktop apps ship passed, but their windows were not used. Press **Connect** and start a new chat there.
+- [ ] Live: the packaged helper answers on each system that we build for. An Intel Mac is here. Apple silicon and Windows wait for BD-9. Open: only the Intel Mac is checked.
+- [x] Performance: first call with the app closed, without the question. Fail line: 6 s. Trial value: 2.4 to 2.9 s. Time that the helper adds to a call. Fail line: 20 ms.
 
 ### BD-12. Change, watch, stop and undo
 
-- [ ] Depends on: BD-11
-- [ ] Files: `src/main/tools/outside/`, `src/main/tools/edit-turn.ts`, `src/main/chat/index.ts`, `src/renderer/chat/`
-- [ ] Build: `editor_run` with today's commands, except those that look at files on their own, such as `variable.suggest`. Those come in BD-13, together with the file rules.
-- [ ] Build: `editor_place_image` with pictures from the project folder, and jobs
-- [ ] Build: the permission question in the app's own design, and a strip at the top of the chat that shows who is working and has **Stop**
-- [ ] Build: a result card for each job, with before and after pictures, **Show** and **Undo**
-- [ ] Rule: a question that you have not answered after 45 s returns "waiting for the person" to the agent, because Codex gives up on a call after 60 s. The question stays open in the app. A late yes counts for the next call and never runs the old one.
-- [ ] Rule: no tool can change permissions
-- [ ] Result: an outside agent changes only what you allowed, and you can stop it and undo its design changes
-- [ ] Live: allow, refuse, and leave the question open. Stop during a job, and confirm that a retry is refused. Change the design yourself during a job. Send in the app's chat during a job, and the other way round. Undo a job across two pages.
-- [ ] Live: every BD-4, BD-5, BD-6 and BD-7 check still passes for the chat in the app
-- [ ] Performance: from Stop until no waiting call can change the design. Fail line: 500 ms. A small command from outside. Fail line: 70 ms median. The present value inside the app is 21 ms.
+- [x] Depends on: BD-11
+- [x] Files: `src/main/tools/outside/`, `src/main/tools/edit-turn.ts`, `src/main/chat/index.ts`, `src/renderer/chat/`
+- [x] Build: `editor_run` with today's commands, except those that look at files on their own, such as `variable.suggest`. Those come in BD-13, together with the file rules.
+- [x] Build: `editor_place_image` with pictures from the project folder, and jobs
+- [x] Build: the permission question in the app's own design, and a strip at the top of the chat that shows who is working and has **Stop**
+- [x] Build: a result card for each job, with before and after pictures, **Show** and **Undo**
+- [x] Rule: a question that you have not answered after 45 s returns "waiting for the person" to the agent, because Codex gives up on a call after 60 s. The question stays open in the app. A late yes counts for the next call and never runs the old one.
+- [x] Rule: no tool can change permissions
+- [x] Result: an outside agent changes only what you allowed, and you can stop it and undo its design changes
+- [x] Live: allow, refuse, and leave the question open. Stop during a job, and confirm that a retry is refused. Change the design yourself during a job. Send in the app's chat during a job, and the other way round. Undo a job across two pages.
+- [x] Live: every BD-4, BD-5, BD-6 and BD-7 check still passes for the chat in the app
+- [x] Performance: from Stop until no waiting call can change the design. Fail line: 500 ms. A small command from outside. Fail line: 70 ms median. The present value inside the app is 21 ms.
 
 ### BD-13. Every feature
 
-- [ ] Depends on: BD-12
-- [ ] Files: `src/main/tools/outside/`, `src/main/files/`, `src/main/editor/bridge.ts`, `src/preload/editor.ts`, `engine/overlay/`, `engine/patches/`
-- [ ] Build: `app_show`, `design_open`, `design_history`, `design_save`, `design_export` and `design_close`
-- [ ] Build: steps between designs in the bridge. They name a design by its fixed key and not by its tab position, and they work when no design is open. The agent's own steps then never count as yours.
-- [ ] Build: libraries from local files, in `engine/patches/`. The web build of the editor refuses to read them today. The app's own Libraries menu gains this too.
-- [ ] Build: a command list for outside agents, apart from the list of the chat in the app. Each of the 812 commands is in one group: used by a tool, allowed in `editor_run`, or closed with a reason. The build stops when an editor update brings a command that is in no group.
-- [ ] Rule: commands that go around a question are closed in `editor_run`. Examples are `file.markSaved`, `file.revert` and a batch inside a batch.
-- [ ] Rule: the editor sends the job with every file request. The app then checks each real read, write and file lookup against the job's own folders, also for linked libraries. Files that you opened yourself give an agent no access.
-- [ ] Rule: links that lead out, hidden files and Windows network paths are refused. Only design, picture and font files can be read. An export must have the ending of its format, and a design is saved only as `.figcraft`.
-- [ ] Rule: an agent replaces a file without a question only if it made that file and nobody changed it since. The app checks this again just before it writes.
-- [ ] Rule: your yes to discard or replace counts only for the state that you saw. If the design, its saved versions or the file changed since, the app asks again.
-- [ ] Result: everything in the app's menus works from a chat, except the closed groups in decision 3 and the lists below
-- [ ] Not open to chats, each with its reason in `commands.json`: Home's lists of recent files and projects, because they name files that the chat may not know. Commands that open a window and wait for you. Commands that go to another open design, that replace a missing font (this changes other open designs too), or that move tabs. Full screen and the keys for the app's own window. Penpot export, because the web build of the editor cannot write it.
-- [ ] Live: a script calls each tool and each of its actions once on the real app, including every export format. All must work. It also calls each closed command, and all must be refused.
-- [ ] Live: close with unsaved work, replace your file, replace a file that changed meanwhile, open a file outside the folders, follow a link out, save a branch without permission for its main design, and change the design while the discard question is open. Each one asks or is refused.
-- [ ] Live: load a linked library inside the allowed folder first, and confirm that it works. Then try the same library outside the folder, and confirm that it is refused. Today the editor cannot read local libraries at all, so the second check alone would prove nothing.
-- [ ] Live, for each agent: ten fixed requests that cover the whole path from new to export. Pass when at least nine are correct. This measures the agent's quality. The two checks above measure the app.
-- [ ] Performance: opening, saving and exporting from outside compared with the same step in the app. Fail line: 100 ms more.
+- [x] Depends on: BD-12
+- [x] Files: `src/main/tools/outside/`, `src/main/files/`, `src/main/editor/bridge.ts`, `src/preload/editor.ts`, `engine/overlay/`, `engine/patches/`
+- [x] Build: `app_show`, `design_open`, `design_history`, `design_save`, `design_export` and `design_close`
+- [x] Build: steps between designs in the bridge. They name a design by its fixed key and not by its tab position, and they work when no design is open. The agent's own steps then never count as yours.
+- [x] Build: libraries from local files, in `engine/patches/`. The web build of the editor refuses to read them today. The app's own Libraries menu gains this too.
+- [x] Build: a command list for outside agents, apart from the list of the chat in the app. Each of the 819 commands is in one group: used by a tool, allowed in `editor_run`, or closed with a reason. The build stops when an editor update brings a command that is in no group.
+- [x] Rule: commands that go around a question are closed in `editor_run`. Examples are `file.markSaved`, `file.revert` and a batch inside a batch.
+- [x] Rule: the editor sends the job with every file request. The app then checks each real read, write and file lookup against the job's own folders, also for linked libraries. Files that you opened yourself give an agent no access.
+- [x] Rule: links that lead out, hidden files and Windows network paths are refused. Only design, picture and font files can be read. An export must have the ending of its format, and a design is saved only as `.figcraft`.
+- [x] Rule: an agent replaces a file without a question only if it made that file and nobody changed it since. The app checks this again just before it writes.
+- [x] Rule: your yes to discard or replace counts only for the state that you saw. If the design, its saved versions or the file changed since, the app asks again.
+- [x] Result: everything in the app's menus works from a chat, except the closed groups in decision 3 and the lists below
+- [x] Not open to chats, each with its reason in `commands.json`: Home's lists of recent files and projects, because they name files that the chat may not know. Commands that open a window and wait for you. Commands that go to another open design, that replace a missing font (this changes other open designs too), or that move tabs. Full screen and the keys for the app's own window. Penpot export, because the web build of the editor cannot write it.
+- [x] Live: a script calls each tool and each of its actions once on the real app, including every export format. All must work. It also calls each closed command, and all must be refused.
+- [x] Live: close with unsaved work, replace your file, replace a file that changed meanwhile, open a file outside the folders, follow a link out, save a branch without permission for its main design, and change the design while the discard question is open. Each one asks or is refused.
+- [x] Live: load a linked library inside the allowed folder first, and confirm that it works. Then try the same library outside the folder, and confirm that it is refused. Today the editor cannot read local libraries at all, so the second check alone would prove nothing.
+- [x] Live, for each agent: ten fixed requests that cover the whole path from new to export. Pass when at least nine are correct. This measures the agent's quality. The two checks above measure the app.
+- [x] Performance: opening, saving and exporting from outside compared with the same step in the app. Fail line: 100 ms more.
 
 ### BD-14. Skill set and Connect
 
-- [ ] Depends on: BD-13
-- [ ] Files: `skills/`, `src/main/connect/`, `helper/`, `src/renderer/settings/`, `src/renderer/setup/`
-- [ ] Build: the four skills, both plugin files, and the code that writes the folder and the ZIPs
-- [ ] Build: a **Chat apps** part in Settings. It has a row for Claude Code and one for Codex, with the state, **Connect**, **Disconnect** and **Ask me first**. **ZIP for Claude Code** and **ZIP for Codex** are below them.
-- [ ] Rule: the app changes a chat app's setup only when you press Connect or Disconnect. Disconnect removes everything that Connect added, and its token stops working. If the chat app keeps something, the row says so and offers **Remove**.
-- [ ] Rule: when the app is newer than the installed skills, the row says so and offers **Update**. A failed update leaves the permission as it was.
-- [ ] Rule: the plugin approves only its own tools in the chat apps
-- [ ] Rule: a chat app saves a design only into its project folder, also when the design came from another place
-- [ ] Result: one click, then a new chat, and the agent can design
-- [ ] Live: connect, use, update and disconnect in the real Claude desktop app and in the real Codex desktop app. Compare the settings files before Connect and after Disconnect. You do the sign-in if one is needed.
-- [ ] Live: three requests for each skill, and three unrelated requests that must not open the app
-- [ ] Live: `claude plugin validate --strict` passes
-- [ ] Performance: Connect to a ready row. Fail line: 10 s.
+- [x] Depends on: BD-13
+- [x] Files: `skills/`, `src/main/connect/`, `helper/`, `src/renderer/settings/`, `src/renderer/setup/`
+- [x] Build: the four skills, both plugin files, and the code that writes the folder and the ZIPs
+- [x] Build: a **Chat apps** part in Settings. It has a row for Claude Code and one for Codex, with the state, **Connect**, **Disconnect** and **Ask me first**. **ZIP for Claude Code** and **ZIP for Codex** are below them.
+- [x] Rule: the app changes a chat app's setup only when you press Connect or Disconnect. Disconnect removes everything that Connect added, and its token stops working. If the chat app keeps something, the row says so and offers **Remove**.
+- [x] Rule: when the app is newer than the installed skills, the row says so and offers **Update**. A failed update leaves the permission as it was.
+- [x] Rule: the plugin approves only its own tools in the chat apps
+- [x] Rule: a chat app saves a design only into its project folder, also when the design came from another place
+- [x] Result: one click, then a new chat, and the agent can design
+- [ ] Live: connect, use, update and disconnect in the real Claude desktop app and in the real Codex desktop app. Compare the settings files before Connect and after Disconnect. You do the sign-in if one is needed. Open: this passed with both command line versions in separate setups. Press **Connect** yourself, because it changes your own Claude Code and Codex.
+- [x] Live: three requests for each skill, and three unrelated requests that must not open the app
+- [x] Live: `claude plugin validate --strict` passes
+- [x] Performance: Connect to a ready row. Fail line: 10 s.
 
 ## Not proven yet
 
-- **The real desktop apps.** I tried both command line versions. This Claude desktop session already uses two plugins that are on the command line's plugin list, so that route is likely to work there. For Codex, the documentation says that local plugins work in its desktop app. Trying it changes your setup, so the first try is in BD-11, after you say yes.
-- **Two agents at once, and an app restart during a chat.** I did not try these. BD-11 and BD-12 check them.
+- **The real desktop apps.** The Claude Code and Codex programs inside both apps ran the tools without an approval. Nobody has used the app windows yet.
 - **Windows.** The helper and the rename step are not tried there.
 - **People who have only a desktop app and no command line version.** Connect needs the official commands. If they are missing, the app shows the steps by hand.
 - **A signed helper.** macOS needs it signed together with the app. This waits for the certificates of BD-9.
