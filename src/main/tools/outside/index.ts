@@ -18,6 +18,8 @@ const LONGEST_WAIT = 50_000;
 const UPDATED = "Blackhole Design was updated since this chat started. Ask the person to start a new chat, so that you get the new tools.";
 const OPENING = "Blackhole Design is still opening, or it asks the person about recovered work. Call the tool again in a moment.";
 
+const DISCONNECTED = "The person disconnected this chat app from Blackhole Design.";
+
 const failed = (text: string) => ({ isError: true, content: [{ type: "text", text }] });
 
 function readCall(value: unknown): Call {
@@ -63,9 +65,8 @@ export function serveOutside(window: BrowserWindow, bridge: EditorBridge, isRead
     const known = sessions.get(key);
     if (known) return known;
     const folder = workFolder(given);
-    const place = `${agent} ${folder ?? id}`;
-    const grant = grants.get(place) ?? new Grant(agent, folder);
-    grants.set(place, grant);
+    const grant = (folder && grants.get(`${agent} ${folder}`)) || new Grant(agent, folder);
+    if (folder) grants.set(`${agent} ${folder}`, grant);
     const session = new OutsideSession(grant, bridge, ask);
     sessions.set(key, session);
     return session;
@@ -76,13 +77,14 @@ export function serveOutside(window: BrowserWindow, bridge: EditorBridge, isRead
     sessions.delete(key);
   };
 
-  const run = async (agent: AgentId, call: Call, closed: AbortSignal) => {
+  const run = async (agent: AgentId, token: string, call: Call, closed: AbortSignal) => {
     if (call.tools !== digest) return failed(UPDATED);
     const signal = AbortSignal.any([closed, AbortSignal.timeout(Math.min(Number(call.wait) || 0, LONGEST_WAIT))]);
     while (!isReady()) {
       if (signal.aborted) return failed(OPENING);
       await delay(LOOK_AGAIN);
     }
+    if (tokens.get(agent) !== token) return failed(DISCONNECTED);
     const session = sessionOf(agent, call);
     try {
       await session.permit(signal);
@@ -95,14 +97,14 @@ export function serveOutside(window: BrowserWindow, bridge: EditorBridge, isRead
 
   const handle = async (request: IncomingMessage, response: ServerResponse) => {
     const [agent, token] = [...tokens].find(([, token]) => carries(request, token)) ?? [];
-    if (!agent) return reply(response, 401);
+    if (!agent || !token) return reply(response, 401);
     if (request.method !== "POST") return reply(response, 405);
     const closed = new AbortController();
     response.on("close", () => closed.abort());
     try {
       const call = readCall(await readJson(request));
       if (call.end) leave(`${agent} ${call.session}`);
-      const result = call.end ? {} : await run(agent, call, closed.signal);
+      const result = call.end ? {} : await run(agent, token, call, closed.signal);
       if (tokens.get(agent) !== token) return reply(response, 401);
       reply(response, 200, result);
     } catch {

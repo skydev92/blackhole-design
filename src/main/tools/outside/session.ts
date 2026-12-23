@@ -81,9 +81,13 @@ export class OutsideSession {
   }
 
   async permitDesign(signal: AbortSignal) {
-    const design = documentInFront(this.bridge.state);
-    if (design && !this.grant.covers(design)) await this.request(design.key, signal);
+    for (let design = this.unallowed(); design; design = this.unallowed()) await this.request(design.key, signal);
     return this.editing();
+  }
+
+  private unallowed() {
+    const design = documentInFront(this.bridge.state);
+    return design && !this.grant.covers(design) ? design : undefined;
   }
 
   private async request(subject: string, signal: AbortSignal) {

@@ -650,7 +650,17 @@ fn key(ds: &DocState) -> String {
 
 fn blank(ds: &DocState) -> bool {
     let doc = ds.document_itself();
-    ds.path.is_none() && !ds.is_dirty() && doc.pages.iter().filter_map(|page| doc.node(*page)).all(|page| page.children.is_empty())
+    let mut fresh = Document::new(if is_board(doc) { "Untitled board" } else { "Untitled" });
+    fresh.kind = doc.kind;
+    for id in fresh.pages.clone() {
+        if let (Some(page), Some(own)) = (fresh.node_mut(id), doc.node(id))
+            && own.name == page.name
+            && own.children.is_empty()
+        {
+            *page = own.clone();
+        }
+    }
+    ds.path.is_none() && !ds.is_dirty() && fresh == **doc
 }
 
 fn content(ds: &DocState) -> u64 {
