@@ -68,8 +68,8 @@ export function SettingsPane({ preferences, onChange, onClose }: Props) {
           <AgentList />
         </Section>
         <Section title="About">
-          <p>Blackhole Photo {window.shell.version}</p>
-          <p className="text-pretty text-secondary">The editor is based on PhotoCraft by the ArtCraft team.</p>
+          <p>Blackhole Design {window.shell.version}</p>
+          <p className="text-pretty text-secondary">The editor is based on FigCraft by the ArtCraft team.</p>
           <ActionButton className="self-start" onClick={() => window.shell.showLicences()}>
             Show licences
           </ActionButton>

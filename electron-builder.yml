@@ -1,5 +1,5 @@
-appId: com.skydev92.blackhole-photo
-productName: Blackhole Photo
+appId: com.skydev92.blackhole-design
+productName: Blackhole Design
 copyright: Copyright © 2026 skydev92
 directories:
   buildResources: build
@@ -33,7 +33,7 @@ electronFuses:
   enableEmbeddedAsarIntegrityValidation: true
   onlyLoadAppFromAsar: true
 mac:
-  category: public.app-category.photography
+  category: public.app-category.graphics-design
   fileAssociations:
     - ext: psd
       name: Photoshop document
@@ -43,7 +43,7 @@ mac:
       name: Image
       role: Editor
       rank: Alternate
-  artifactName: Blackhole-Photo-${version}-${arch}.${ext}
+  artifactName: Blackhole-Design-${version}-${arch}.${ext}
   target:
     - target: dmg
       arch: [arm64, x64]
@@ -55,9 +55,9 @@ win:
       arch: [x64]
 nsis:
   include: build/installer.nsh
-  artifactName: Blackhole-Photo-${version}-setup.${ext}
+  artifactName: Blackhole-Design-${version}-setup.${ext}
 publish:
   provider: github
   owner: skydev92
-  repo: blackhole-photo
+  repo: blackhole-design
   releaseType: draft

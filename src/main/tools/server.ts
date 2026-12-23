@@ -51,7 +51,7 @@ async function answer(tools: Tool[], { method, params = {} }: Request) {
     return {
       protocolVersion: params.protocolVersion ?? PROTOCOL,
       capabilities: { tools: {} },
-      serverInfo: { name: "blackhole-photo", version: app.getVersion() },
+      serverInfo: { name: "blackhole-design", version: app.getVersion() },
     };
   if (method === "ping") return {};
   if (method === "tools/list") return { tools: tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) };

@@ -1,9 +1,9 @@
 {
-  "name": "blackhole-photo",
-  "productName": "Blackhole Photo",
+  "name": "blackhole-design",
+  "productName": "Blackhole Design",
   "private": true,
   "version": "0.1.0",
-  "description": "Photo editor with an AI agent",
+  "description": "Design editor with an AI agent",
   "author": "skydev92",
   "license": "MIT",
   "type": "module",

@@ -1,6 +1,10 @@
 {
-  "repository": "https://github.com/storytold/photocraft.git",
-  "commit": "0c925a8f219afc2017944d4ff20b9259e9f8eefc",
-  "version": "0.24.6",
-  "wasmBindgen": "0.2.130"
+  "repository": "https://github.com/storytold/figcraft.git",
+  "commit": "e82ae6763745a91577e2f5f31837f506701126bf",
+  "version": "0.21.0",
+  "wasmBindgen": "0.2.129",
+  "fonts": {
+    "repository": "https://github.com/storytold/craft-fonts.git",
+    "commit": "24784f1552471dad877558495d2f3acfc50430c5"
+  }
 }

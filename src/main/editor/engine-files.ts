@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { extname, join, normalize, sep } from "node:path";
 import { app, type Session } from "electron";
 
-export const EDITOR_ORIGIN = "photocraft://app";
+export const EDITOR_ORIGIN = "figcraft://app";
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -27,7 +27,7 @@ export const engineDir = () => (app.isPackaged ? join(process.resourcesPath, "en
 export function serveEngine(session: Session) {
   const root = engineDir();
   session.setCodeCachePath(join(app.getPath("userData"), "editor-code-cache"));
-  session.protocol.handle("photocraft", async (request) => {
+  session.protocol.handle("figcraft", async (request) => {
     const { host, pathname } = new URL(request.url);
     const path = normalize(join(root, pathname === "/" ? "index.html" : decodeURIComponent(pathname)));
     const type = TYPES[extname(path)];

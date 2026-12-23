@@ -8,10 +8,10 @@ export function Welcome({ onDone }: { onDone: () => void }) {
     <section aria-labelledby="welcome" className="flex min-h-0 flex-1 flex-col justify-center gap-5 overflow-y-auto px-5 py-6">
       <div>
         <h1 id="welcome" className="text-balance font-semibold text-lg leading-snug">
-          Edit photos by asking
+          Design by asking
         </h1>
         <p className="mt-1.5 text-pretty text-secondary">
-          Blackhole Photo works with the agent you already use. It runs on this computer with your own plan.
+          Blackhole Design works with the agent you already use. It runs on this computer with your own plan.
         </p>
       </div>
       <AgentList />

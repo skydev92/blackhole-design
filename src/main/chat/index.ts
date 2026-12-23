@@ -3,14 +3,11 @@ import { copyFile, readFile } from "node:fs/promises";
 import { extname } from "node:path";
 import type { AgentEvent } from "@shared/agent";
 import type { Attachment, ChatEvent, ChatTurn, ContextRequest, Conversation, MessageContext } from "@shared/chat";
-import type { EditorDocument } from "@shared/editor";
 import { type BrowserWindow, dialog, ipcMain } from "electron";
 import { Agents } from "../agents";
 import type { EditorBridge } from "../editor/bridge";
-import { EditTurn } from "../tools/edit-turn";
-import { codexOffer, editorTools } from "../tools/editor-tools";
 import { startToolServer } from "../tools/server";
-import { attach, attachedImages, composeInput } from "./attachments";
+import { attach, composeInput } from "./attachments";
 import { captureContext, settle } from "./context";
 import {
   conversationFile,
@@ -25,14 +22,9 @@ import {
 } from "./store";
 
 export function serveChat(window: BrowserWindow, bridge: EditorBridge, publish: (turnId: string, event: ChatEvent) => void) {
-  let current: EditTurn | undefined;
+  let current: string | undefined;
   let capture: AbortController | undefined;
-  let captured = new Map<string, EditorDocument>();
-  const tools = (path: string) => {
-    const editing = editorTools(bridge, current);
-    return path === "/claude" ? [...editing, codexOffer(current)] : editing;
-  };
-  const agents = new Agents(startToolServer(tools));
+  const agents = new Agents(startToolServer(() => []));
   serveConversationFiles();
   const swept = sweepFiles();
 
@@ -42,28 +34,20 @@ export function serveChat(window: BrowserWindow, bridge: EditorBridge, publish: 
     return file;
   };
 
-  const reply = async (turn: ChatTurn, edits: EditTurn) => {
+  const reply = async (turn: ChatTurn) => {
     let queue = Promise.resolve();
-    let created = 0;
     const send = (event: ChatEvent) => publish(turn.turnId, event);
     const deliver = async (event: AgentEvent) => {
-      if (event.type === "image") {
-        try {
-          return send({ ...event, path: await keepImage(turn.conversationId, event.path) });
-        } catch (error) {
-          const text = `An image was created but could not be kept. ${(error as Error).message}`;
-          return send({ type: "message", messageId: `${event.imageId}-error`, text });
-        }
+      if (event.type !== "image") return send(event);
+      try {
+        send({ ...event, path: await keepImage(turn.conversationId, event.path) });
+      } catch (error) {
+        const text = `An image was created but could not be kept. ${(error as Error).message}`;
+        send({ type: "message", messageId: `${event.imageId}-error`, text });
       }
-      if (event.type === "end") {
-        for (const edit of await edits.finish()) send({ type: "edit", edit });
-        if (edits.codexRequest) send({ type: "offer", request: edits.codexRequest });
-      }
-      send(event);
     };
     const { turnId, agent, sessionId, model } = turn;
     await agents.run({ turnId, agent, sessionId, model, input: composeInput(turn) }, (event) => {
-      if (event.type === "image") edits.addImage(`created-${++created}`, event.path);
       queue = queue.then(() => deliver(event));
     });
     await queue;
@@ -72,18 +56,8 @@ export function serveChat(window: BrowserWindow, bridge: EditorBridge, publish: 
   const start = async (turn: ChatTurn) => {
     if (current)
       return publish(turn.turnId, { type: "end", outcome: "failed", reason: "other", message: "Another chat is still working." });
-    current = new EditTurn(
-      turn.turnId,
-      bridge,
-      attachedImages(turn),
-      captured.get(turn.context?.file ?? "") ?? bridge.state.document,
-      async (png) => {
-        const file = `${randomUUID()}.png`;
-        await saveFile(turn.conversationId, file, png);
-        return file;
-      },
-    );
-    await reply(turn, current).finally(() => {
+    current = turn.turnId;
+    await reply(turn).finally(() => {
       current = undefined;
     });
   };
@@ -103,9 +77,7 @@ export function serveChat(window: BrowserWindow, bridge: EditorBridge, publish: 
     const { signal } = capture;
     await swept;
     const document = await settle(bridge, about, signal);
-    const context = await captureContext(id, bridge, document, signal);
-    captured = new Map([[context.file, document]]);
-    return context;
+    return captureContext(id, bridge, document, signal);
   });
   ipcMain.handle("chat:show-context", async (_event, context: MessageContext) => void (await settle(bridge, context)));
   ipcMain.on("chat:cancel-capture", () => capture?.abort());
@@ -117,10 +89,7 @@ export function serveChat(window: BrowserWindow, bridge: EditorBridge, publish: 
     if (filePath) await copyFile(conversationFile(id, file), filePath);
   });
   ipcMain.on("chat:send", (_event, turn: ChatTurn) => void start(turn));
-  ipcMain.on("chat:stop", (_event, turnId: string) => {
-    if (current?.turnId === turnId) current.close();
-    agents.stop(turnId);
-  });
+  ipcMain.on("chat:stop", (_event, turnId: string) => agents.stop(turnId));
 
   return agents;
 }

@@ -5,7 +5,7 @@ import { TOKEN_VARIABLE, type ToolEndpoint } from "../tools/server";
 import { findAgent, type Launch, onJsonLines, readOutput, startAgent, stopAgent, workspace } from "./launch";
 import { type AgentRunner, type Emit, INSTRUCTIONS, type RunnerTurn, untilStopLimit } from "./runner";
 
-const EDITOR_SERVER = "blackhole_photo_editor";
+const EDITOR_SERVER = "blackhole_design_editor";
 const FEATURES_OFF = [
   "shell_tool",
   "unified_exec",
@@ -87,7 +87,7 @@ class CodexServer {
   }
 
   async initialize() {
-    await this.request("initialize", { clientInfo: { name: "blackhole_photo", title: "Blackhole Photo", version: app.getVersion() } });
+    await this.request("initialize", { clientInfo: { name: "blackhole_design", title: "Blackhole Design", version: app.getVersion() } });
     this.write({ method: "initialized" });
   }
 
@@ -185,7 +185,7 @@ class CodexServer {
       if (error) pending?.reject(new CodexError(error.message, "other"));
       else pending?.resolve(message.result);
     } else if (id !== undefined) {
-      this.write({ id, error: { code: -32601, message: "Not available in Blackhole Photo." } });
+      this.write({ id, error: { code: -32601, message: "Not available in Blackhole Design." } });
     } else {
       this.notify(message.method as string, (message.params ?? {}) as Notification);
     }

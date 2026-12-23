@@ -19,7 +19,7 @@ export class EditorPane {
     private readonly onStatus: (status: EditorStatus) => void,
   ) {
     const editorSession = session.fromPartition(PARTITION);
-    if (!editorSession.protocol.isProtocolHandled("photocraft")) serveEngine(editorSession);
+    if (!editorSession.protocol.isProtocolHandled("figcraft")) serveEngine(editorSession);
     editorSession.setPermissionRequestHandler((_contents, permission, done) => done(ALLOWED_PERMISSIONS.has(permission)));
     ipcMain.on("editor:page-status", (event, status: EditorStatus) => {
       if (event.sender === this.view?.webContents) this.setStatus(status);

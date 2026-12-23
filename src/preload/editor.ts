@@ -37,14 +37,11 @@ contextBridge.exposeInMainWorld("editorHost", {
 });
 
 function readStatus(): EditorStatus {
-  if (!document.getElementById("photocraft_canvas"))
+  const stopped = document.getElementById("figcraft_stopped");
+  if (stopped) return { kind: "stopped", reason: stopped.textContent?.trim() || "It ran into a problem." };
+  if (!document.getElementById("figcraft_canvas"))
     return { kind: "stopped", reason: "The editor files are missing or damaged. Install the app again." };
-  const stopped = document.getElementById("photocraft_stopped");
-  if (stopped && !stopped.hidden) {
-    const detail = document.getElementById("photocraft_stopped_detail")?.textContent?.trim() || "It ran into a problem.";
-    return { kind: "stopped", reason: detail };
-  }
-  return document.getElementById("photocraft_loading") || !served ? { kind: "loading" } : { kind: "ready" };
+  return document.getElementById("figcraft_loading") || !served ? { kind: "loading" } : { kind: "ready" };
 }
 
 let last = "";
@@ -58,7 +55,7 @@ function report() {
 }
 
 window.addEventListener("DOMContentLoaded", () => {
-  if (document.documentElement.dataset.started === undefined) document.getElementById("photocraft_canvas")?.remove();
-  new MutationObserver(report).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+  if (document.documentElement.dataset.started === undefined) document.getElementById("figcraft_canvas")?.remove();
+  new MutationObserver(report).observe(document.body, { childList: true, subtree: true });
   report();
 });

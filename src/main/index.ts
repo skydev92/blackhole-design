@@ -14,11 +14,11 @@ import { installMenu } from "./menu";
 import { parseLayout, parsePreferences, settings, updateSettings } from "./settings";
 import { checkForUpdates } from "./updates";
 
-app.setName("Blackhole Photo");
+app.setName("Blackhole Design");
 
 protocol.registerSchemesAsPrivileged([
   { scheme: "chat-file", privileges: { standard: true, secure: true } },
-  { scheme: "photocraft", privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true } },
+  { scheme: "figcraft", privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true } },
 ]);
 
 let window: BrowserWindow | undefined;
@@ -41,7 +41,7 @@ function openWindow() {
     minWidth: 1024,
     minHeight: 640,
     show: false,
-    title: "Blackhole Photo",
+    title: "Blackhole Design",
     ...windowColors(),
     titleBarStyle: "hidden",
     trafficLightPosition: { x: 14, y: 13 },
@@ -147,7 +147,7 @@ function openWindow() {
   else void win.loadFile(join(import.meta.dirname, "../renderer/index.html"));
 }
 
-if (process.platform === "win32") app.setAppUserModelId("com.skydev92.blackhole-photo");
+if (process.platform === "win32") app.setAppUserModelId("com.skydev92.blackhole-design");
 if (app.requestSingleInstanceLock()) {
   app.on("open-file", (event, path) => {
     event.preventDefault();

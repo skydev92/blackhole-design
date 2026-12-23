@@ -1,9 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <title>Blackhole Photo</title>
+  <title>Blackhole Design</title>
   <g transform="translate(64 64) scale(7)">
     <rect width="128" height="128" rx="29.3333" fill="#171717"/>
     <path d="M97.91 30.70C89.08 22.67 77.80 17.90 65.84 17.90C40.60 17.90 17.97 39.03 17.97 64.20C17.97 90.36 40.87 110.90 67.22 110.90C86.06 110.90 105.18 99.71 111.96 76.78C105.05 93.74 88.36 101.74 73.33 101.74C50.87 101.74 30.68 84.38 30.68 61.58C30.68 39.16 49.99 22.73 72.12 22.73C81.55 22.73 90.53 25.81 97.91 30.70Z" fill="#FDF7F0"/>
-    <path d="M46.5 80.5 62.6 55.6C63.7 53.9 66.2 53.9 67.3 55.6L74.4 66.6 77.6 62.4C78.8 60.9 81 60.9 82.1 62.5L94.6 80.5Z" fill="#FDF7F0" stroke="#FDF7F0" stroke-width="3" stroke-linejoin="round"/>
-    <circle cx="82.6" cy="46.6" r="6.4" fill="#EE5E47"/>
+    <rect x="51" y="45" width="35" height="35" fill="none" stroke="#FDF7F0" stroke-width="4.5"/>
+    <g fill="#171717" stroke="#FDF7F0" stroke-width="3.5"><rect x="46.5" y="40.5" width="9" height="9"/><rect x="46.5" y="75.5" width="9" height="9"/><rect x="81.5" y="75.5" width="9" height="9"/></g>
+    <circle cx="86" cy="45" r="7.2" fill="#EE5E47"/>
   </g>
 </svg>

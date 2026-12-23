@@ -1,0 +1,279 @@
+diff --git a/crates/ui-egui/src/canvas/board_facilitate.rs b/crates/ui-egui/src/canvas/board_facilitate.rs
+index cddf0138..c40873fb 100644
+--- a/crates/ui-egui/src/canvas/board_facilitate.rs
++++ b/crates/ui-egui/src/canvas/board_facilitate.rs
+@@ -114,8 +114,10 @@ fn people_and_share(app: &mut FigApp, ui: &mut Ui) {
+         }
+     }
+     ui.add_space(4.0);
+-    let (share, _) = ui.allocate_exact_size(vec2(crate::right::share_width(ui), CELL), egui::Sense::hover());
+-    crate::right::share_button(app, ui, share);
++    if crate::ONLINE {
++        let (share, _) = ui.allocate_exact_size(vec2(crate::right::share_width(ui), CELL), egui::Sense::hover());
++        crate::right::share_button(app, ui, share);
++    }
+ }
+ 
+ fn timer_part(app: &mut FigApp, ui: &mut Ui, timer: Option<BoardTimer>, now: u64, editable: bool, t: &Tokens) {
+diff --git a/crates/ui-egui/src/dialogs.rs b/crates/ui-egui/src/dialogs.rs
+index 367f0244..af9804d1 100644
+--- a/crates/ui-egui/src/dialogs.rs
++++ b/crates/ui-egui/src/dialogs.rs
+@@ -182,7 +182,7 @@ fn about_body(ui: &mut egui::Ui, t: &Tokens) {
+         let (r, _) = ui.allocate_exact_size(vec2(48.0, 48.0), Sense::hover());
+         crate::theme::paint_app_icon(ui, r);
+         ui.vertical(|ui| {
+-            let (wordmark, _) = ui.allocate_exact_size(vec2(130.0, 23.0), Sense::hover());
++            let (wordmark, _) = ui.allocate_exact_size(vec2(180.0, 23.0), Sense::hover());
+             crate::theme::paint_wordmark(ui.painter(), egui::pos2(wordmark.min.x, wordmark.center().y), 18.0, t);
+             let version = crate::channel::version();
+             ui.label(RichText::new(trf("Version {version}", &[("version", &version)])).color(t.text_secondary));
+@@ -196,15 +196,12 @@ fn about_body(ui: &mut egui::Ui, t: &Tokens) {
+         });
+     });
+     ui.add_space(12.0);
+-    ui.label(tr(
+-        "Interface design and prototyping. A free, open-source, clean-room design tool written from scratch in Rust, part of the ArtCraft Crafting Apps.",
+-    ));
++    ui.label("The editor is based on FigCraft, an open-source design tool by the ArtCraft team and community.");
+     ui.add_space(8.0);
+-    ui.hyperlink_to("getartcraft.com/apps/figcraft", "https://getartcraft.com/apps/figcraft");
+-    ui.hyperlink_to(tr("Join us on Discord"), "https://discord.gg/artcraft");
++    ui.hyperlink_to("FigCraft on GitHub", "https://github.com/storytold/figcraft");
+     ui.add_space(8.0);
+     ui.label(
+-        RichText::new(tr("Dual-licensed MIT OR Apache-2.0. Made by the ArtCraft team and community.")).color(t.text_secondary).font(regular(11.0)),
++        RichText::new("FigCraft is dual-licensed MIT OR Apache-2.0.").color(t.text_secondary).font(regular(11.0)),
+     );
+ }
+ 
+@@ -411,22 +408,24 @@ fn preferences(app: &mut FigApp, ui: &mut egui::Ui, t: &Tokens) {
+         }
+         crate::widgets::label(ui, tr("figcraft:// links from a browser, chat or email open this app and join the session."), t.text_secondary);
+     }
+-    ui.add_space(8.0);
+-    ui.horizontal(|ui| {
+-        ui.label(tr("Server for online sharing"));
+-        // Where Share ▸ Online keeps files and join codes are asked; no key here
+-        // (preferences are saved as text).
+-        let name = tr("Server for online sharing");
+-        if let Some(url) = crate::widgets::text_field_named(ui, egui::Id::unique("pref_publish_server"), &prefs.publish_server, 220.0, name) {
+-            app.run("pref.publishServer", json!({"url": url}));
+-        }
+-        let usual = prefs.publish_server == figcraft_engine::live::DEFAULT_SERVER;
+-        if crate::widgets::button(ui, tr("Reset"), false, !usual).on_hover_text(tr("Back to the FigCraft server")).clicked() {
+-            app.run("pref.publishServer", json!({}));
++    if crate::ONLINE {
++        ui.add_space(8.0);
++        ui.horizontal(|ui| {
++            ui.label(tr("Server for online sharing"));
++            // Where Share ▸ Online keeps files and join codes are asked; no key here
++            // (preferences are saved as text).
++            let name = tr("Server for online sharing");
++            if let Some(url) = crate::widgets::text_field_named(ui, egui::Id::unique("pref_publish_server"), &prefs.publish_server, 220.0, name) {
++                app.run("pref.publishServer", json!({"url": url}));
++            }
++            let usual = prefs.publish_server == figcraft_engine::live::DEFAULT_SERVER;
++            if crate::widgets::button(ui, tr("Reset"), false, !usual).on_hover_text(tr("Back to the FigCraft server")).clicked() {
++                app.run("pref.publishServer", json!({}));
++            }
++        });
++        if prefs.publish_server.is_empty() {
++            crate::widgets::label(ui, tr("Online sharing is off: files are shared on the local network only."), t.text_secondary);
+         }
+-    });
+-    if prefs.publish_server.is_empty() {
+-        crate::widgets::label(ui, tr("Online sharing is off: files are shared on the local network only."), t.text_secondary);
+     }
+ 
+     if desktop {
+diff --git a/crates/ui-egui/src/home.rs b/crates/ui-egui/src/home.rs
+index 2a8d7877..27991bb4 100644
+--- a/crates/ui-egui/src/home.rs
++++ b/crates/ui-egui/src/home.rs
+@@ -96,12 +96,11 @@ const GAP: f32 = 20.0;
+ const FIRST_RUN: usize = 4;
+ 
+ /// The Getting started tips: (title, what to do, the command whose shortcut shows).
+-const TIPS: [(&str, &str, &str); 6] = [
++const TIPS: [(&str, &str, &str); 5] = [
+     (tr_noop("Draw a frame"), tr_noop("Pick the Frame tool, then drag on the canvas or choose a device size"), "tool.frame"),
+     (tr_noop("Add auto layout"), tr_noop("Select layers and they space themselves as their content changes"), "layout.add"),
+     (tr_noop("Make a component"), tr_noop("Turn a layer into a component, reuse it, and change every copy at once"), "component.create"),
+     (tr_noop("Prototype"), tr_noop("Link frames on the Prototype tab, then present the flow"), "proto.present"),
+-    (tr_noop("Share with a code"), tr_noop("Start sharing with the Share button, then pass on the code it gives"), "collab.share"),
+     (tr_noop("Export"), tr_noop("Export frames and layers as PNG, JPG, SVG or PDF"), "file.export"),
+ ];
+ 
+@@ -246,7 +245,7 @@ fn sidebar(app: &mut FigApp, ui: &mut Ui, t: &Tokens, left: Rect) {
+     let mark_x = if rtl {
+         let font = crate::theme::brand(16.0);
+         let width = |s: &str| ui.painter().layout_no_wrap(s.to_string(), font.clone(), t.text).size().x;
+-        icon.min.x - 8.0 - width("Fig") - width("Craft")
++        icon.min.x - 8.0 - width("Blackhole ") - width("Design")
+     } else {
+         left.min.x + 52.0
+     };
+@@ -268,7 +267,7 @@ fn sidebar(app: &mut FigApp, ui: &mut Ui, t: &Tokens, left: Rect) {
+     });
+     y += widgets::FIELD_H + 12.0;
+     for (i, (section, icon, label)) in Section::ALL.into_iter().enumerate() {
+-        if section.library() && !crate::home_projects::available() {
++        if (section.library() && !crate::home_projects::available()) || (section == Section::Online && !crate::ONLINE) {
+             continue;
+         }
+         if i == 3 {
+@@ -459,11 +458,13 @@ fn recents(app: &mut FigApp, ui: &mut Ui, t: &Tokens) {
+         app.open_dialog();
+     }
+     // Join a file someone shared (the Join dialog shows what the join is doing).
+-    subheading(ui, t, tr("Join with a code"));
+-    ui.scope(|ui| {
+-        ui.set_max_width(540.0);
+-        crate::live::join_row(app, ui, 260.0);
+-    });
++    if crate::ONLINE {
++        subheading(ui, t, tr("Join with a code"));
++        ui.scope(|ui| {
++            ui.set_max_width(540.0);
++            crate::live::join_row(app, ui, 260.0);
++        });
++    }
+     opened_join(app);
+     if !app.session.prefs.getting_started_dismissed {
+         ui.add_space(28.0);
+diff --git a/crates/ui-egui/src/i18n.rs b/crates/ui-egui/src/i18n.rs
+index 49b3bf7e..3f3b7245 100644
+--- a/crates/ui-egui/src/i18n.rs
++++ b/crates/ui-egui/src/i18n.rs
+@@ -269,7 +269,16 @@ fn lookup(lang: usize, key: &str) -> Option<&'static Text> {
+ /// The UI string for `key` (its English text) in the current language. One English text that needs
+ /// two translations gets a context after `|` ("Fill|sizing"); the English catalog maps it back.
+ pub fn tr(key: &str) -> &str {
+-    try_tr(key).unwrap_or(key)
++    branded(try_tr(key).unwrap_or(key))
++}
++
++fn branded(text: &str) -> &str {
++    if !text.contains("FigCraft") {
++        return text;
++    }
++    static NAMED: std::sync::Mutex<std::collections::BTreeMap<String, &'static str>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
++    let mut named = NAMED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
++    named.entry(text.to_owned()).or_insert_with(|| text.replace("FigCraft", "Blackhole Design").leak())
+ }
+ 
+ /// [`tr`] for text that comes from data and may have no catalog entry (an importer's notes, say):
+@@ -524,6 +533,13 @@ pub fn menu_item<'a>(id: &str, english: &'a str) -> Cow<'a, str> {
+ /// A command's or menu item's label: the catalog wording from `chain`, keeping a dialog's trailing
+ /// ellipsis when the English label has one.
+ fn label<'a>(menu: bool, id: &str, english: &'a str) -> Cow<'a, str> {
++    match worded(menu, id, english) {
++        Cow::Borrowed(text) => Cow::Borrowed(branded(text)),
++        Cow::Owned(text) => Cow::Owned(text.replace("FigCraft", "Blackhole Design")),
++    }
++}
++
++fn worded<'a>(menu: bool, id: &str, english: &'a str) -> Cow<'a, str> {
+     let text = chain(CURRENT.load(Ordering::Relaxed)).find_map(|l| menu.then(|| find(l.menu(), id)).flatten().or_else(|| find(l.commands(), id)));
+     match text {
+         Some(Text::Plain(s) | Text::Plural(Forms { other: s, .. })) if english.ends_with('…') && !s.ends_with('…') => Cow::Owned(format!("{s}…")),
+diff --git a/crates/ui-egui/src/icons/draw.rs b/crates/ui-egui/src/icons/draw.rs
+index 1dbf8fb9..5590c735 100644
+--- a/crates/ui-egui/src/icons/draw.rs
++++ b/crates/ui-egui/src/icons/draw.rs
+@@ -1172,16 +1172,10 @@ fn draw(p: &P, icon: Icon) {
+             p.path(&curve, false);
+         }
+         Logo => {
+-            // FigCraft's own mark: the curled tail of the chameleon on the app icon. One bold
+-            // stroke: a shaft along the bottom, then three half turns, each tighter than the last.
+-            let mut tail = vec![(13.75, 13.0)];
+-            tail.extend(arc_pts(7.25, 8.0, 5.0, FRAC_PI_2, 3.0 * FRAC_PI_2));
+-            tail.extend(arc_pts(7.25, 6.5, 3.5, 3.0 * FRAC_PI_2, 5.0 * FRAC_PI_2));
+-            tail.extend(arc_pts(7.25, 8.25, 1.75, FRAC_PI_2, 3.0 * FRAC_PI_2));
+-            let v: Vec<Pos2> = tail.iter().map(|&(x, y)| p.raw(x, y)).collect();
+-            p.painter.add(Shape::line(v, Stroke::new(1.7 * p.s, p.color)));
+-            p.dot(13.75, 13.0, 0.85);
+-            p.dot(7.25, 6.5, 0.85);
++            let outer = arc_pts(7.5, 8.0, 6.0, 0.653, 5.107);
++            let moon: Vec<_> = outer.chain(arc_pts(9.0, 7.6, 5.2, 4.869, 0.891)).collect();
++            p.fill(&moon);
++            p.dot(9.6, 7.4, 1.5);
+         }
+     }
+ }
+diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
+index 492e4011..69c574f3 100644
+--- a/crates/ui-egui/src/lib.rs
++++ b/crates/ui-egui/src/lib.rs
+@@ -29,6 +29,7 @@ pub mod control;
+ mod control_async;
+ mod design_paste;
+ pub mod dialogs;
++pub(crate) const ONLINE: bool = false;
+ pub mod framework;
+ #[cfg(not(target_arch = "wasm32"))]
+ pub(crate) mod generate_vector;
+diff --git a/crates/ui-egui/src/menus.rs b/crates/ui-egui/src/menus.rs
+index e98a698f..23162f40 100644
+--- a/crates/ui-egui/src/menus.rs
++++ b/crates/ui-egui/src/menus.rs
+@@ -554,7 +554,8 @@ pub fn available(id: &str) -> bool {
+ /// Commands this platform can't run, left out of its menus: the browser can neither start another
+ /// app nor see the file it saves, has no video encoder, and has no Agent tab to draw a vector with.
+ fn platform_hides(id: &str) -> bool {
+-    cfg!(target_arch = "wasm32") && matches!(id, "image.editInPhotoCraft" | "motion.export" | "vector.generate")
++    (!crate::ONLINE && (id.starts_with("collab.") || matches!(id, "help.page" | "help.checkForUpdates" | "file.copyId")))
++        || cfg!(target_arch = "wasm32") && matches!(id, "image.editInPhotoCraft" | "motion.export" | "vector.generate")
+ }
+ 
+ /// Whether this build runs plugins. The browser version has no plugin runtime (#2720): its main
+diff --git a/crates/ui-egui/src/panels/right.rs b/crates/ui-egui/src/panels/right.rs
+index 33df84df..5e8e7c45 100644
+--- a/crates/ui-egui/src/panels/right.rs
++++ b/crates/ui-egui/src/panels/right.rs
+@@ -180,9 +180,11 @@ pub fn right_panel(app: &mut FigApp, ui: &mut Ui) {
+     // Top bar: people (you and the others in a live session), present, share.
+     let (top, _) = ui.allocate_exact_size(vec2(w, 48.0), Sense::hover());
+     // As wide as its label needs (longer in some languages).
+-    let sw = share_width(ui);
++    let sw = if crate::ONLINE { share_width(ui) } else { 0.0 };
+     let share = Rect::from_min_size(pos2(top.max.x - 14.0 - sw, top.center().y - 16.0), vec2(sw, 32.0));
+-    share_button(app, ui, share);
++    if crate::ONLINE {
++        share_button(app, ui, share);
++    }
+     // Play presents; its chevron opens the play menu (present, or preview in a pane).
+     let play = Rect::from_min_size(pos2(share.min.x - 50.0, top.center().y - 14.0), vec2(42.0, 28.0));
+     let (tri_r, chev_r) =
+diff --git a/crates/ui-egui/src/theme.rs b/crates/ui-egui/src/theme.rs
+index 412e83f8..c660a0ec 100644
+--- a/crates/ui-egui/src/theme.rs
++++ b/crates/ui-egui/src/theme.rs
+@@ -816,10 +816,10 @@ pub fn brand(size: f32) -> FontId {
+ /// The two-tone Archivo wordmark used in the home sidebar and About window.
+ pub fn paint_wordmark(painter: &egui::Painter, left_center: egui::Pos2, size: f32, t: &Tokens) {
+     let font = brand(size);
+-    let fig = painter.layout_no_wrap("Fig".into(), font.clone(), t.text);
++    let fig = painter.layout_no_wrap("Blackhole ".into(), font.clone(), t.text);
+     let fig_width = fig.size().x;
+     painter.galley(egui::pos2(left_center.x, left_center.y - fig.size().y / 2.0), fig, t.text);
+-    painter.text(egui::pos2(left_center.x + fig_width, left_center.y), egui::Align2::LEFT_CENTER, "Craft", font, t.accent_text);
++    painter.text(egui::pos2(left_center.x + fig_width, left_center.y), egui::Align2::LEFT_CENTER, "Design", font, t.text);
+ }
+ 
+ /// Paint the owner's original chameleon icon from the existing app asset.
+diff --git a/crates/ui-egui/src/toolbar.rs b/crates/ui-egui/src/toolbar.rs
+index 6069c8d9..9d897793 100644
+--- a/crates/ui-egui/src/toolbar.rs
++++ b/crates/ui-egui/src/toolbar.rs
+@@ -575,7 +575,7 @@ fn help_button(app: &mut FigApp, ui: &mut Ui, canvas: Rect, covered: Rect, t: &T
+             (tr("Check for updates…"), "help.checkForUpdates"),
+             (tr("About FigCraft"), "help.about"),
+         ] {
+-            if c == "help.checkForUpdates" && !checks {
++            if (c == "help.checkForUpdates" && !checks) || !crate::menus::available(c) {
+                 continue;
+             }
+             if crate::right::menu_item(ui, l, crate::shortcuts::shortcut(c).unwrap_or("")) {

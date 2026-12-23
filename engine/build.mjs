@@ -8,12 +8,13 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const upstream = JSON.parse(readFileSync(join(here, "upstream.json"), "utf8"));
 const work = resolve(process.env.ENGINE_WORK_DIR ?? join(here, ".work"));
-const source = join(work, "photocraft");
+const source = join(work, "figcraft");
 const target = join(work, "target");
 const tools = join(work, "tools");
 const dist = join(here, "dist");
 const overlay = join(here, "overlay");
 const patchDir = join(here, "patches");
+const fonts = join(work, "craft-fonts");
 const patches = readdirSync(patchDir)
   .filter((name) => name.endsWith(".patch"))
   .sort();
@@ -26,11 +27,16 @@ function run(command, args, options = {}) {
 }
 
 const fast = process.argv.includes("--fast");
-const fastProfile = { CARGO_PROFILE_WASM_RELEASE_OPT_LEVEL: "1", CARGO_PROFILE_WASM_RELEASE_LTO: "off" };
+const fastProfile = {
+  CARGO_PROFILE_WEB_RELEASE_OPT_LEVEL: "1",
+  CARGO_PROFILE_WEB_RELEASE_LTO: "off",
+  CARGO_PROFILE_WEB_RELEASE_CODEGEN_UNITS: "16",
+};
 const toolchain = {
   ...process.env,
   RUSTUP_TOOLCHAIN: process.env.RUSTUP_TOOLCHAIN ?? "stable",
   CARGO_TARGET_DIR: target,
+  CRAFT_FONTS_DIR: fonts,
   ...(fast ? fastProfile : {}),
 };
 
@@ -38,17 +44,23 @@ function readGit(args, env = {}) {
   return execFileSync("git", args, { env: { ...process.env, ...env }, encoding: "utf8" }).trim();
 }
 
+function fetchCommit(directory, { repository, commit }) {
+  if (!existsSync(join(directory, ".git"))) {
+    mkdirSync(directory, { recursive: true });
+    readGit(["-C", directory, "init", "--quiet"]);
+    readGit(["-C", directory, "config", "core.autocrlf", "false"]);
+    readGit(["-C", directory, "remote", "add", "origin", repository]);
+  }
+  if (readGit(["-C", directory, "status", "--porcelain", "--untracked-files=no"])) {
+    throw new Error(`${directory} has changes that are not committed. Commit or remove them first.`);
+  }
+  run("git", ["-C", directory, "fetch", "--quiet", "--depth", "1", "origin", commit]);
+}
+
 function prepareSource() {
-  mkdirSync(work, { recursive: true });
-  if (!existsSync(join(source, ".git"))) {
-    mkdirSync(source, { recursive: true });
-    readGit(["-C", source, "init", "--quiet"]);
-    readGit(["-C", source, "remote", "add", "origin", upstream.repository]);
-  }
-  if (readGit(["-C", source, "status", "--porcelain", "--untracked-files=no"])) {
-    throw new Error(`${source} has changes that are not committed. Commit or remove them first.`);
-  }
-  run("git", ["-C", source, "fetch", "--quiet", "--depth", "1", "origin", upstream.commit]);
+  fetchCommit(fonts, upstream.fonts);
+  readGit(["-C", fonts, "checkout", "--quiet", "--detach", upstream.fonts.commit]);
+  fetchCommit(source, upstream);
   const index = { GIT_INDEX_FILE: join(work, "patched.index") };
   const author = {
     GIT_AUTHOR_NAME: "engine",
@@ -60,7 +72,7 @@ function prepareSource() {
   for (const patch of patches) readGit(["-C", source, "apply", "--cached", "--whitespace=nowarn", join(patchDir, patch)], index);
   readGit([`--git-dir=${join(source, ".git")}`, `--work-tree=${overlay}`, "-C", overlay, "add", "--ignore-removal", "."], index);
   const tree = readGit(["-C", source, "write-tree"], index);
-  const patched = readGit(["-C", source, "commit-tree", tree, "-p", upstream.commit, "-m", "Blackhole Photo changes"], author);
+  const patched = readGit(["-C", source, "commit-tree", tree, "-p", upstream.commit, "-m", "Blackhole Design changes"], author);
   readGit(["-C", source, "checkout", "--quiet", "--no-overwrite-ignore", "--detach", patched]);
 }
 
@@ -81,11 +93,9 @@ run(
     "--target",
     "wasm32-unknown-unknown",
     "--profile",
-    "wasm-release",
+    "web-release",
     "-p",
-    "photocraft-web",
-    "--features",
-    "heif",
+    "figcraft-web",
   ],
   { cwd: source, env: toolchain },
 );
@@ -99,29 +109,33 @@ run(bindgen, [
   "--weak-refs",
   "--out-dir",
   dist,
-  join(target, "wasm32-unknown-unknown", "wasm-release", "photocraft-web.wasm"),
+  join(target, "wasm32-unknown-unknown", "web-release", "figcraft-web.wasm"),
 ]);
 
-const wasm = join(dist, "photocraft-web_bg.wasm");
+const wasm = join(dist, "figcraft-web_bg.wasm");
 if (!fast) {
   run(process.execPath, [join(here, "..", "node_modules", "binaryen", "bin", "wasm-opt"), "-O2", "--all-features", wasm, "-o", wasm]);
 }
 
-const loader = '<link rel="stylesheet" href="./ask.css" /><script type="module" src="./start.js"></script>';
-const page = readFileSync(join(source, "apps", "photocraft-web", "index.html"), "utf8");
+const loader = '<script type="module" src="./start.js"></script>';
+const page = readFileSync(join(source, "apps", "figcraft-web", "index.html"), "utf8");
 const trunkLink = /<link data-trunk rel="rust"[^>]*\/>/;
 if (!trunkLink.test(page)) throw new Error("The upstream page no longer has the expected Trunk link.");
 writeFileSync(
   join(dist, "index.html"),
   page
     .replace(trunkLink, loader)
-    .replaceAll("PhotoCraft", "the editor")
-    .replace(/<title>.*<\/title>/, "<title>Blackhole Photo</title>"),
+    .replaceAll("FigCraft", "the editor")
+    .replace(/<title>.*<\/title>/, "<title>Blackhole Design</title>"),
 );
 cpSync(join(here, "page"), dist, { recursive: true });
 const notices = ["LICENSE-MIT", "LICENSE-APACHE", "NOTICE", "ATTRIBUTION.md"];
 const assetLicenses = readGit(["-C", source, "ls-files", "assets/**/LICENSE*", "assets/**/OFL*", "crates/**/LICENSE*"]).split("\n");
 for (const name of [...notices, ...assetLicenses]) cpSync(join(source, name), join(dist, "licenses", name));
+const fontLicenses = readGit(["-C", fonts, "ls-files"])
+  .split("\n")
+  .filter((name) => /(LICEN[CS]E|OFL|NOTICE|COPYING)[^/]*$/i.test(name));
+for (const name of fontLicenses) cpSync(join(fonts, name), join(dist, "licenses", "fonts", name));
 
 const sha256 = createHash("sha256").update(readFileSync(wasm)).digest("hex");
 writeFileSync(join(dist, "manifest.json"), `${JSON.stringify({ ...upstream, patches, fast, sha256 }, null, 2)}\n`);

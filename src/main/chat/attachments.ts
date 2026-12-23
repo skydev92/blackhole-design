@@ -73,16 +73,6 @@ function withUniqueNames(attachments: Attachment[]) {
   });
 }
 
-export function attachedImages({ conversationId, attachments }: ChatTurn) {
-  return new Map(
-    withUniqueNames(attachments).flatMap(({ name, kind, file: original, agentFiles }) =>
-      (kind === "image" ? [original] : agentFiles).map(
-        (file, index) => [kind === "pdf" ? `${name} page ${index + 1}` : name, conversationFile(conversationId, file)] as const,
-      ),
-    ),
-  );
-}
-
 export async function composeInput(turn: ChatTurn): Promise<AgentInput> {
   const path = (file: string) => conversationFile(turn.conversationId, file);
   const attachments = withUniqueNames(turn.attachments).filter(({ id }) => turn.unsent.includes(id));

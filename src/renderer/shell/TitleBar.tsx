@@ -7,7 +7,7 @@ export function TitleBar({ chatOpen, onToggleChat }: { chatOpen: boolean; onTogg
       className="drag flex h-10 shrink-0 items-center border-line border-b bg-panel"
       style={{ paddingLeft: mac ? 84 : 14, paddingRight: mac ? 8 : 146 }}
     >
-      <span className="font-medium text-secondary text-xs">Blackhole Photo</span>
+      <span className="font-medium text-secondary text-xs">Blackhole Design</span>
       <button
         type="button"
         aria-label={chatOpen ? "Hide chat" : "Show chat"}
