@@ -113,10 +113,7 @@ export function serveOutside(
     const { grant } = session;
     try {
       if (call.name === "app_status") {
-        await session.allow(signal);
-        const status = await callTool(outsideTools(bridge, grant), call);
-        if (!status.isError && !signal.aborted) session.saw();
-        return status;
+        return await session.look(signal, () => callTool(outsideTools(bridge, grant), call));
       }
       return await session.use(kindOf(call.name), signal, (turn) => callTool(outsideTools(bridge, grant, turn, signal, call.thread), call));
     } catch (error) {

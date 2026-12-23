@@ -19,6 +19,7 @@ const WAITING =
   "The person has not answered yet. Tell them that Blackhole Design is asking for permission in its window, and call the tool again when they say that they answered.";
 const REFUSED = "The person did not allow this. Do not try again. Ask them what they want to do.";
 const UNREAD = "You have not read the open design in this chat yet. Call editor_context, then make your change.";
+const LATE = "The editor took too long to answer. Call app_status again.";
 const MOVED = "The design changed while the app waited for the person. Call editor_context, then continue from there.";
 const STOPPED = "The person stopped you in Blackhole Design. Do not try again. Tell them what is done and what is left.";
 
@@ -130,9 +131,10 @@ export class OutsideSession implements Worker {
     if (changes) this.begin();
     clearTimeout(this.quiet);
     this.running += 1;
+    const { signal: stopped } = this.open;
     try {
       const result = await run(this.editing());
-      if (this.open.signal.aborted) throw new Error(STOPPED);
+      if (stopped.aborted) throw new Error(STOPPED);
       if (kind === "reads" && !result.isError && !signal.aborted) this.hasRead = true;
       return result;
     } finally {
@@ -141,7 +143,18 @@ export class OutsideSession implements Worker {
     }
   }
 
-  saw() {
+  async look<T extends { isError?: boolean }>(signal: AbortSignal, run: () => Promise<T>) {
+    await this.allow(signal);
+    const { signal: stopped } = this.open;
+    const result = await run();
+    if (stopped.aborted) throw new Error(STOPPED);
+    if (result.isError) return result;
+    if (signal.aborted) throw new Error(LATE);
+    this.saw();
+    return result;
+  }
+
+  private saw() {
     this.hasRead = true;
     const front = documentInFront(this.around.bridge.state);
     const reported = front && this.grant.covers(front) ? front : null;
