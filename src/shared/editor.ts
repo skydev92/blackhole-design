@@ -51,13 +51,17 @@ export type EditorApi = {
   getState(): Promise<EditorState>;
   onState(listener: (state: EditorState) => void): () => void;
   thumbnail(): Promise<Uint8Array | undefined>;
-  selectLayer(documentKey: string, layer: LayerId): Promise<void>;
+  showLayers(documentKey: string, layers: LayerId[]): Promise<void>;
   goToRevision(documentKey: string, from: number, to: number): Promise<void>;
+  holdUnsaved(documentKey: string, held: boolean): Promise<void>;
 };
 
 export type EditorImage = { area: Area; width: number; height: number; png: Uint8Array };
 
 export type ImageRequest = {
+  document?: string;
+  page?: LayerId | undefined;
+  revision?: number;
   area?: Area | undefined;
   layer?: LayerId | undefined;
   layers?: LayerId[] | undefined;
@@ -65,7 +69,19 @@ export type ImageRequest = {
   maxScale?: number;
 };
 
+export type NamedLayers = { count: number; layers: { id: LayerId; name: string }[] };
+
+export type Comparison = {
+  page: LayerId | null;
+  area: Area | null;
+  added: NamedLayers;
+  changed: NamedLayers;
+  removed: NamedLayers;
+  shown: LayerId[];
+};
+
 export const DOCUMENT_CHANGED = "the document changed";
+export const STOPPED = "the reply was stopped";
 export const NOTHING_TO_SHOW = "there is nothing to show";
 
 export type EditorReply<T = unknown> = { result?: T; error?: string; document?: EditorDocument | null };

@@ -65,6 +65,35 @@ index 4797d4df..779f803d 100644
      }
  }
  
+diff --git a/crates/engine/src/doc_state.rs b/crates/engine/src/doc_state.rs
+index 8edd20a..1534a65 100644
+--- a/crates/engine/src/doc_state.rs
++++ b/crates/engine/src/doc_state.rs
+@@ -233,6 +233,7 @@ pub struct DocState {
+     pub page: NodeId,
+     pub history: History,
+     pub(crate) saved_doc: Arc<Document>,
++    pub held: bool,
+     pub path: Option<String>,
+     pub revision: u64,
+     pub view: ViewState,
+@@ -345,6 +346,7 @@ impl DocState {
+         let mut st = Self {
+             checkpoint: None,
+             saved_doc: doc.clone(),
++            held: false,
+             doc,
+             selection: Vec::new(),
+             page,
+@@ -539,7 +541,7 @@ impl DocState {
+     }
+ 
+     pub fn is_dirty(&self) -> bool {
+-        !Arc::ptr_eq(self.document_itself(), &self.saved_doc) || self.versions_changed
++        !Arc::ptr_eq(self.document_itself(), &self.saved_doc) || self.versions_changed || self.held
+     }
+ 
+     /// Show `version` in place of the document (or switch to it from another preview).
 diff --git a/crates/engine/src/session/exec.rs b/crates/engine/src/session/exec.rs
 index e075f408..2902fb63 100644
 --- a/crates/engine/src/session/exec.rs

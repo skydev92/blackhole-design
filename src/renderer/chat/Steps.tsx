@@ -18,6 +18,19 @@ const LABELS: Record<string, string> = {
   editor_place_image: "Place an image",
 };
 
+const ACTIONS: Record<string, string> = {
+  "component.create": "create a component",
+  "edit.delete": "delete layers",
+  "edit.duplicate": "duplicate layers",
+  "instance.create": "add an instance",
+  "node.create": "add layers",
+  "node.reparent": "move layers",
+  "node.set": "change layers",
+  "object.rename": "rename layers",
+  "page.add": "add a page",
+  "select.set": "select layers",
+};
+
 const readable = (id: string) =>
   id
     .split(".")
@@ -28,7 +41,10 @@ const readable = (id: string) =>
 function label({ tool, input }: Step) {
   const { commands } = (input ?? {}) as { commands?: unknown };
   const names = (Array.isArray(commands) ? commands : []).map((step) => step?.command).filter((name) => typeof name === "string");
-  if (tool === "editor_run" && names.length) return `Apply ${names.map(readable).join(", ")}`;
+  if (tool === "editor_run" && names.length) {
+    const actions = [...new Set(names.map((name) => ACTIONS[name] ?? readable(name)))].join(", ");
+    return actions[0]?.toUpperCase() + actions.slice(1);
+  }
   return LABELS[tool] ?? tool.replaceAll("_", " ");
 }
 

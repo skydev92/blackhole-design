@@ -1,5 +1,5 @@
 import type { AgentEvent, AgentId, FailureReason } from "./agent";
-import type { LayerId } from "./editor";
+import type { LayerId, NamedLayers } from "./editor";
 
 export type Attachment = {
   id: string;
@@ -26,21 +26,29 @@ export type MessageContext = {
 
 export type ContextRequest = MessageContext | (Pick<MessageContext, "documentKey" | "documentName"> & { position: unknown });
 
-export type UserMessage = { role: "user"; id: string; text: string; attachments: Attachment[]; context?: MessageContext | undefined };
+export type UserMessage = {
+  role: "user";
+  id: string;
+  text: string;
+  attachments: Attachment[];
+  context?: MessageContext | null | undefined;
+};
 
 export type AgentEdit = {
   documentKey: string;
   documentName: string;
-  before: number | null;
+  before: number;
   after: number;
-  created?: boolean;
   mixed: boolean;
   pictures: { before: string | null; after: string } | null;
-  newLayers: { id: LayerId; name: string }[];
+  added: NamedLayers;
+  changed: NamedLayers;
+  removed: NamedLayers;
+  shown: LayerId[];
 };
 
 export type AgentPart =
-  | { type: "text"; id: string; text: string }
+  | { type: "text"; id: string; text: string; lost?: boolean }
   | { type: "step"; id: string; tool: string; input: unknown; status: "running" | "done" | "failed" }
   | { type: "image"; id: string; file: string }
   | { type: "edit"; id: string; edit: AgentEdit }
@@ -77,10 +85,11 @@ export type ChatTurn = {
   text: string;
   attachments: Attachment[];
   unsent: string[];
-  context: MessageContext | undefined;
+  context: MessageContext | null | undefined;
 };
 
-export type ChatEvent = AgentEvent | { type: "edit"; edit: AgentEdit } | { type: "offer"; request: string };
+export type ChatEvent =
+  AgentEvent | { type: "edit"; edit: AgentEdit } | { type: "lost"; imageId: string; text: string } | { type: "offer"; request: string };
 
 export type ChatApi = {
   list(): Promise<ConversationSummary[]>;

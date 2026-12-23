@@ -64,6 +64,7 @@ const { getState: get, setState: set } = useChat;
 
 const running = new Map<string, Conversation>();
 const drafts = new Map<string, Draft>();
+const undoing = new Map<string, Pick<Outgoing, "before" | "redo" | "onTakenBack">>();
 let unsent: Conversation[] = [];
 let openRequest = 0;
 let draftNumber = 0;
@@ -114,6 +115,8 @@ export function reduce(message: AgentMessage, event: ChatEvent): AgentMessage {
     }
     case "message":
       return put({ type: "text", id: event.messageId, text: event.text });
+    case "lost":
+      return put({ type: "text", id: `${event.imageId}-error`, text: event.text, lost: true });
     case "step":
       return put({ type: "step", id: event.stepId, tool: event.tool, input: event.input, status: event.status });
     case "image":
@@ -152,8 +155,27 @@ function receive(turnId: string, event: ChatEvent) {
       sessions[message.agent] = { ...session, seen: next.messages.length };
     next = { ...next, sessions, updatedAt: Date.now() };
   }
+  const earlier = undoing.get(turnId);
+  const { parts } = next.messages.at(-1) as AgentMessage;
+  const answered = parts.some((part) => (part.type === "text" ? !part.lost && part.text.trim() : part.type !== "step"));
+  if (answered && earlier) {
+    undoing.delete(turnId);
+    void earlier.redo?.release();
+    void save(next);
+  }
+  if (event.type === "end" && !answered && earlier) {
+    const lostImage = parts.filter((part) => part.type === "text").find((part) => part.lost);
+    const { [message.agent]: session, ...others } = earlier.before.sessions;
+    const lost = event.outcome === "failed" && event.reason === "session-lost";
+    next = { ...earlier.before, sessions: lost || !session ? others : { ...others, [message.agent]: session } };
+    if (get().conversation.id === next.id && event.outcome !== "stopped")
+      set({ notice: event.outcome === "failed" ? event.message : (lostImage?.text ?? "The agent ended without an answer.") });
+    putBack(earlier.redo);
+    earlier.onTakenBack?.();
+  }
   update(next);
   if (event.type !== "end") return;
+  undoing.delete(turnId);
   running.delete(next.id);
   if (event.outcome === "failed" && event.reason === "signed-out") nextProbe(message.agent);
   set(({ agents }) => {
@@ -196,20 +218,72 @@ function questionOf({ messages }: Conversation, replyId: string) {
   return question?.role === "user" ? question : undefined;
 }
 
+let undoingFirst = false;
+
+export async function undoFirst(work: () => Promise<void>) {
+  if (undoingFirst) return;
+  undoingFirst = true;
+  try {
+    await work();
+  } finally {
+    undoingFirst = false;
+  }
+}
+
+export async function undoStep(documentKey: string, from: number, to: number): Promise<Redo> {
+  const release = () => window.editor.holdUnsaved(documentKey, false).catch(() => undefined);
+  await window.editor.holdUnsaved(documentKey, true);
+  try {
+    await window.editor.goToRevision(documentKey, from, to);
+  } catch (error) {
+    await release();
+    throw error;
+  }
+  return { restore: () => window.editor.goToRevision(documentKey, to, from).finally(release), release };
+}
+
+async function undoEdits(question: UserMessage, replies: Conversation["messages"]) {
+  const document = documentInFront(useEditor.getState());
+  const edits = replies.flatMap((message) => (message.role === "agent" ? message.parts : [])).filter((part) => part.type === "edit");
+  let revision = document?.revision;
+  let from: number | undefined;
+  for (const { edit } of edits.toReversed()) {
+    const { documentKey, before, after, mixed } = edit;
+    if (documentKey !== document?.key || question.context?.documentKey !== documentKey) return undefined;
+    if (revision !== before && (mixed || revision !== after || !document.undoable.includes(before))) return undefined;
+    if (revision !== before) from ??= after;
+    revision = before;
+  }
+  if (!document || revision === undefined || from === undefined) return NOTHING_UNDONE;
+  return undoStep(document.key, from, revision);
+}
+
 const uniqueById = (attachments: Attachment[]) => [...new Map(attachments.map((attachment) => [attachment.id, attachment])).values()];
 
 let preparing: { takeBack: (notice?: string) => void; sent: Promise<boolean> } | undefined;
+
+type Redo = { restore: () => Promise<void>; release: () => Promise<void> };
+
+export const NOTHING_UNDONE: Redo = { restore: async () => undefined, release: async () => undefined };
+
+const putBack = (redo: Redo | undefined) =>
+  void redo
+    ?.restore()
+    .catch(() =>
+      set({ notice: "The earlier changes are still undone. If the reply offers Redo in that design, choose it to bring them back." }),
+    );
 
 type Outgoing = {
   before: Conversation;
   base: Conversation;
   text: string;
   attachments: Attachment[];
-  about: ContextRequest | undefined;
+  about: ContextRequest | null | undefined;
+  redo?: Redo | undefined;
   onTakenBack?: () => void;
 };
 
-async function start({ before, base, text, attachments, about, onTakenBack }: Outgoing) {
+async function start({ before, base, text, attachments, about, redo, onTakenBack }: Outgoing) {
   const turnId = crypto.randomUUID();
   const { id, agent } = base;
   const question: UserMessage = { role: "user", id: crypto.randomUUID(), text, attachments };
@@ -228,6 +302,7 @@ async function start({ before, base, text, attachments, about, onTakenBack }: Ou
       running.delete(id);
       update(before);
       set({ workingId: undefined, notice });
+      putBack(redo);
       onTakenBack?.();
       finish(false);
     },
@@ -238,7 +313,7 @@ async function start({ before, base, text, attachments, about, onTakenBack }: Ou
   update(pending);
   set({ workingId: id, notice: undefined });
 
-  let context: MessageContext | undefined;
+  let context: MessageContext | null | undefined;
   try {
     context = about && (await window.chat.captureContext(id, about));
   } catch (error) {
@@ -250,7 +325,8 @@ async function start({ before, base, text, attachments, about, onTakenBack }: Ou
   const next: Conversation = { ...(running.get(id) ?? pending), messages: [...base.messages, { ...question, context }, answer] };
   running.set(id, next);
   update(next);
-  void save(next);
+  if (redo) undoing.set(turnId, { before, redo, onTakenBack });
+  else void save(next);
   window.chat.send({
     turnId,
     conversationId: id,
@@ -280,6 +356,43 @@ async function pagesOf(name: string, bytes: Uint8Array) {
   if (!/\.pdf$/i.test(name)) return [];
   const { pdfPages } = await import("./pdf");
   return pdfPages(name, bytes);
+}
+
+async function resend(messageId: string, text: string) {
+  const { conversation, agents, workingId } = get();
+  const index = conversation.messages.findIndex(({ id }) => id === messageId);
+  const message = conversation.messages[index];
+  if (message?.role !== "user" || workingId) return;
+  if (agents[conversation.agent]?.kind !== "ready" || (!text.trim() && !message.attachments.length)) return;
+  const { agent } = conversation;
+  const session = conversation.sessions[agent];
+  const sessions = session && session.seen <= index ? { [agent]: session } : {};
+  const keepText = () => {
+    if (text.trim() === message.text) return;
+    const add = (draft: Draft) => ({ ...draft, text: [text, draft.text].filter(Boolean).join("\n") });
+    if (get().conversation.id === conversation.id) set(({ draft }) => ({ draft: add(draft) }));
+    else drafts.set(conversation.id, add(drafts.get(conversation.id) ?? EMPTY_DRAFT));
+  };
+  let redo: Redo | undefined;
+  try {
+    redo = await undoEdits(message, conversation.messages.slice(index));
+  } catch {
+    keepText();
+    return set({ notice: "The editor could not undo the earlier reply. Finish your edit there, then send again." });
+  }
+  if (get().conversation !== conversation || get().workingId) {
+    putBack(redo);
+    return keepText();
+  }
+  void start({
+    before: conversation,
+    base: redo ? { ...conversation, sessions, messages: conversation.messages.slice(0, index) } : conversation,
+    text: text.trim(),
+    attachments: message.attachments,
+    about: message.context,
+    redo,
+    onTakenBack: keepText,
+  });
 }
 
 export const chat = {
@@ -392,7 +505,7 @@ export const chat = {
       text,
       attachments: draft.attachments,
       about:
-        draft.withContext && document ? { documentKey: document.key, documentName: document.name, position: document.position } : undefined,
+        document && (draft.withContext ? { documentKey: document.key, documentName: document.name, position: document.position } : null),
       onTakenBack: () =>
         set(({ draft: newer }) => ({
           draft: {
@@ -414,12 +527,12 @@ export const chat = {
     if (last?.role === "agent") window.chat.stop(last.id);
   },
 
-  retry(replyId: string) {
+  retry(replyId: string, redo?: Redo) {
     const { conversation, agents, workingId } = get();
     const message = questionOf(conversation, replyId);
-    if (!message || workingId || agents[conversation.agent]?.kind !== "ready") return;
+    if (!message || workingId || agents[conversation.agent]?.kind !== "ready") return putBack(redo);
     const { text, attachments, context } = message;
-    void start({ before: conversation, base: conversation, text, attachments, about: context });
+    void start({ before: conversation, base: conversation, text, attachments, about: context, redo });
   },
 
   sendToCodex(replyId: string, request: string) {
@@ -430,24 +543,5 @@ export const chat = {
     void start({ before: conversation, base, text: request, attachments: message?.attachments ?? [], about: message?.context });
   },
 
-  resend(messageId: string, text: string) {
-    const { conversation, agents, workingId } = get();
-    const index = conversation.messages.findIndex(({ id }) => id === messageId);
-    const message = conversation.messages[index];
-    if (message?.role !== "user" || workingId) return;
-    if (agents[conversation.agent]?.kind !== "ready" || (!text.trim() && !message.attachments.length)) return;
-    const { agent } = conversation;
-    const session = conversation.sessions[agent];
-    const sessions = session && session.seen <= index ? { [agent]: session } : {};
-    void start({
-      before: conversation,
-      base: { ...conversation, sessions, messages: conversation.messages.slice(0, index) },
-      text: text.trim(),
-      attachments: message.attachments,
-      about: message.context,
-      onTakenBack: () => {
-        if (text.trim() !== message.text) chat.setText([text, get().draft.text].filter(Boolean).join("\n"));
-      },
-    });
-  },
+  resend: (messageId: string, text: string) => undoFirst(() => resend(messageId, text)),
 };

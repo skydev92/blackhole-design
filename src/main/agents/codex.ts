@@ -1,4 +1,5 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import type { AgentModel, AgentState, FailureReason } from "@shared/agent";
 import { app } from "electron";
 import { TOKEN_VARIABLE, type ToolEndpoint } from "../tools/server";
@@ -65,12 +66,12 @@ class CodexServer {
   private nextId = 1;
   private readonly waiting = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
   private readonly turns = new Map<string, ActiveTurn>();
-  private readonly loaded = new Set<string>();
+  private readonly toolPaths = new Map<string, string>();
   closed = false;
 
   constructor(
     private readonly child: ChildProcessWithoutNullStreams,
-    private readonly editorUrl: string,
+    private readonly toolsUrl: string,
     private readonly onEnd: () => void,
   ) {
     child.stderr.resume();
@@ -83,7 +84,7 @@ class CodexServer {
   static start(launch: Launch, tools: ToolEndpoint, onEnd: () => void) {
     const off = FEATURES_OFF.flatMap((feature) => ["--disable", feature]);
     const args = ["app-server", ...off, "-c", 'web_search="disabled"', "-c", "notify=[]"];
-    return new CodexServer(startAgent(launch, args, { [TOKEN_VARIABLE]: tools.token }), `${tools.url}codex`, onEnd);
+    return new CodexServer(startAgent(launch, args, { [TOKEN_VARIABLE]: tools.token }), tools.url, onEnd);
   }
 
   async initialize() {
@@ -104,21 +105,22 @@ class CodexServer {
     });
   }
 
-  private async toolServers() {
+  private async toolServers(path: string) {
     const { config } = await this.request<{ config: { mcp_servers?: object } }>("config/read", { cwd: workspace() });
     const others = Object.keys(config.mcp_servers ?? {}).map((name) => [name, { enabled: false }]);
-    const editor = { url: this.editorUrl, bearer_token_env_var: TOKEN_VARIABLE, default_tools_approval_mode: "approve" };
+    const editor = { url: new URL(path, this.toolsUrl).href, bearer_token_env_var: TOKEN_VARIABLE, default_tools_approval_mode: "approve" };
     return { ...Object.fromEntries(others), [EDITOR_SERVER]: editor };
   }
 
   async openThread(sessionId: string | undefined) {
-    if (sessionId && this.loaded.has(sessionId)) return sessionId;
+    if (sessionId && this.toolPaths.has(sessionId)) return sessionId;
+    const toolPath = `/codex/${randomUUID()}`;
     const options = {
       cwd: workspace(),
       sandbox: "read-only",
       approvalPolicy: "never",
       developerInstructions: INSTRUCTIONS,
-      config: { mcp_servers: await this.toolServers() },
+      config: { mcp_servers: await this.toolServers(toolPath) },
     };
     const { thread } = sessionId
       ? await this.request<{ thread: { id: string } }>("thread/resume", { threadId: sessionId, ...options }).catch((error: Error) => {
@@ -126,7 +128,7 @@ class CodexServer {
           throw new CodexError("Codex no longer has this conversation.", "session-lost");
         })
       : await this.request<{ thread: { id: string } }>("thread/start", options);
-    this.loaded.add(thread.id);
+    this.toolPaths.set(thread.id, toolPath);
     return thread.id;
   }
 
@@ -138,6 +140,7 @@ class CodexServer {
       active.finish = resolve;
     });
     this.turns.set(threadId, active);
+    turn.bindTools(this.toolPaths.get(threadId) ?? "");
     const input = [
       { type: "text", text: turn.input.text, text_elements: [] },
       ...turn.input.images.map((path) => ({ type: "localImage", path })),
@@ -166,7 +169,11 @@ class CodexServer {
   }
 
   abandon(emit: Emit, shared: boolean) {
-    for (const [threadId, active] of this.turns) if (active.emit === emit) this.turns.delete(threadId);
+    for (const [threadId, active] of this.turns) {
+      if (active.emit !== emit) continue;
+      this.turns.delete(threadId);
+      this.toolPaths.delete(threadId);
+    }
     if (shared) return;
     this.stop();
     this.end();
@@ -283,10 +290,17 @@ export class CodexRunner implements AgentRunner {
       const server = await this.connect();
       const threadId = await server.openThread(turn.sessionId);
       await server.runTurn(threadId, turn, emit, signal);
+      if (signal.aborted && this.replies === 1) this.retire();
     } catch (error) {
       const reason = error instanceof CodexError ? error.reason : "other";
       emit({ type: "end", outcome: "failed", reason, message: (error as Error).message });
     }
+  }
+
+  private retire() {
+    const { process } = this;
+    this.server = undefined;
+    void Promise.resolve(this.probing).then(() => process?.stop());
   }
 
   dispose() {

@@ -5,7 +5,7 @@ import { ClaudeRunner } from "./claude";
 import { CodexRunner } from "./codex";
 import { connectAgent } from "./connect";
 import { forgetSearchPath } from "./launch";
-import type { AgentRunner, Emit } from "./runner";
+import type { AgentRunner, Emit, RunnerTurn } from "./runner";
 
 export class Agents {
   private readonly runners: Record<AgentId, AgentRunner>;
@@ -20,7 +20,7 @@ export class Agents {
     ipcMain.handle("agent:connect", (_event, agent: AgentId, step: SetupStep) => connectAgent(agent, step));
   }
 
-  async run(turn: AgentTurn, emit: Emit) {
+  async run(turn: AgentTurn & Pick<RunnerTurn, "bindTools">, emit: Emit) {
     const controller = new AbortController();
     this.active = { turnId: turn.turnId, controller };
     let ended = false;

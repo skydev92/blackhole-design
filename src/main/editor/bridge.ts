@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import type { MessageContext } from "@shared/chat";
-import type { EditorCommand, EditorDocument, EditorImage, EditorReply, EditorState, ImageRequest } from "@shared/editor";
+import type { Comparison, EditorCommand, EditorDocument, EditorImage, EditorReply, EditorState, ImageRequest } from "@shared/editor";
 import { ipcMain, type WebContents } from "electron";
 
 const NO_DOCUMENT: EditorState = { document: null, unsaved: [], home: false };
@@ -48,8 +48,8 @@ export class EditorBridge extends EventEmitter<{ state: [EditorState] }> {
     return this.call<T>("run", { command, params }, bytes);
   }
 
-  change<T>(expected: EditorDocument | null, command: string, params: object, bytes?: Uint8Array) {
-    return this.send("run", { command, params, expected: expected?.position ?? null }, bytes) as Promise<EditorReply<T>>;
+  change<T>(expected: EditorDocument | null, command: string, params: object, turn?: string) {
+    return this.send("run", { command, params, turn, expected: expected?.position ?? null }) as Promise<EditorReply<T>>;
   }
 
   finishEdit(document: string, expected?: unknown) {
@@ -68,16 +68,28 @@ export class EditorBridge extends EventEmitter<{ state: [EditorState] }> {
     return this.call<null>("goTo", { document, from, to });
   }
 
+  hold(document: string, held: boolean) {
+    return this.call<null>("hold", { document, held });
+  }
+
+  compare(document: string, from: number, to: number) {
+    return this.call<Comparison>("compare", { document, from, to });
+  }
+
   image({ expected, ...request }: ImageRequest & { expected?: EditorDocument | null } = {}) {
     return this.call<EditorImage>("image", { ...request, ...at(expected) });
   }
 
-  inspect<T>(params: object = {}, expected?: EditorDocument | null) {
-    return this.call<T>("inspect", { ...params, ...at(expected) });
+  inspect<T>(params: object) {
+    return this.send("inspect", params) as Promise<EditorReply<T>>;
   }
 
-  commands() {
-    return this.call<EditorCommand[]>("commands", {});
+  cancelEdits(turn: string) {
+    return this.call<null>("cancelEdits", { turn });
+  }
+
+  commands(expected: EditorDocument | null) {
+    return this.call<EditorCommand[]>("commands", at(expected));
   }
 
   decode(bytes: Uint8Array) {

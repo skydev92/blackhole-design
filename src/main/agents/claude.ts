@@ -69,6 +69,7 @@ class ClaudeSession {
     private readonly child: ChildProcessWithoutNullStreams,
     private readonly id: string,
     readonly model: string,
+    readonly toolPath: string,
   ) {
     child.stdin.on("error", () => undefined);
     child.stderr.on("data", (chunk) => {
@@ -174,8 +175,11 @@ class ClaudeSession {
   }
 
   private result(message: ClaudeMessage) {
-    if (this.stopping) this.settle({ type: "end", outcome: "stopped" });
-    else if (message.is_error) this.fail(message.result || message.errors?.join(" ") || "Claude could not finish the reply.");
+    if (this.stopping) {
+      this.closed = true;
+      this.stop();
+      this.settle({ type: "end", outcome: "stopped" });
+    } else if (message.is_error) this.fail(message.result || message.errors?.join(" ") || "Claude could not finish the reply.");
     else {
       if (!this.replied && message.result) this.emit?.({ type: "message", messageId: randomUUID(), text: message.result });
       this.settle({ type: "end", outcome: "completed" });
@@ -242,6 +246,7 @@ export class ClaudeRunner implements AgentRunner {
   private async reply(sessionId: string, turn: RunnerTurn, emit: Emit, signal: AbortSignal) {
     try {
       const session = await this.open(sessionId, turn, signal);
+      turn.bindTools(session.toolPath);
       await session.run(turn.input, emit, signal);
     } catch (error) {
       if (signal.aborted) emit({ type: "end", outcome: "stopped" });
@@ -267,6 +272,7 @@ export class ClaudeRunner implements AgentRunner {
     if (!launch) throw new Error("Claude Code is not installed.");
     const tools = await this.tools;
     if (signal.aborted) throw new Error("The reply was stopped.");
+    const toolPath = `/claude/${randomUUID()}`;
     const child = startAgent(
       launch,
       [
@@ -286,7 +292,9 @@ export class ClaudeRunner implements AgentRunner {
         "--strict-mcp-config",
         "--mcp-config",
         JSON.stringify({
-          mcpServers: { editor: { type: "http", url: `${tools.url}claude`, headers: { Authorization: `Bearer \${${TOKEN_VARIABLE}}` } } },
+          mcpServers: {
+            editor: { type: "http", url: new URL(toolPath, tools.url).href, headers: { Authorization: `Bearer \${${TOKEN_VARIABLE}}` } },
+          },
         }),
         "--allowedTools",
         "mcp__editor__*",
@@ -298,7 +306,7 @@ export class ClaudeRunner implements AgentRunner {
       ],
       { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", [TOKEN_VARIABLE]: tools.token },
     );
-    const session = new ClaudeSession(child, sessionId, model);
+    const session = new ClaudeSession(child, sessionId, model, toolPath);
     this.sessions.set(sessionId, session);
     return session;
   }

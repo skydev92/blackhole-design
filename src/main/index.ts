@@ -91,13 +91,15 @@ function openWindow() {
   bridge.on("state", (state) => send("editor:state-changed", state));
   ipcMain.handle("editor:get-state", () => bridge.state);
   ipcMain.handle("editor:thumbnail", () => thumbnail(bridge));
-  ipcMain.handle("editor:select-layer", async (_event, documentKey: string, layer: LayerId) => {
+  ipcMain.handle("editor:show-layers", async (_event, documentKey: string, layers: LayerId[]) => {
     const document = documentInFront(bridge.state);
-    if (document?.key !== documentKey) throw new Error("That document is not in front.");
-    const { error } = await bridge.change(document, "select.set", { ids: [layer] });
+    if (document?.key !== documentKey) throw new Error("That design is not in front.");
+    const { error } = await bridge.change(document, "select.set", { ids: layers });
     if (error !== undefined) throw new Error(error);
+    await bridge.run("view.zoomSelection");
   });
   ipcMain.handle("editor:go-to", (_event, documentKey: string, from: number, to: number) => bridge.goTo(documentKey, from, to));
+  ipcMain.handle("editor:hold", (_event, documentKey: string, held: boolean) => bridge.hold(documentKey, held));
   const focusChat = (channel: "chat:ask" | "chat:focus") => {
     win.webContents.focus();
     send(channel);

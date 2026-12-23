@@ -1,12 +1,12 @@
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::sync::{Arc, Weak};
 
 use base64::Engine as _;
 use figcraft_engine::doc::geom::{Affine, Rect, Shape as _, Vec2, transform_rect_bbox};
-use figcraft_engine::doc::{Document, MaskType, Node, NodeId, NodeKind};
+use figcraft_engine::doc::{Document, MaskType, Node, NodeId, NodeKind, Sizing};
 use figcraft_engine::params::id_of;
 use figcraft_engine::{DocState, all_commands};
 use figcraft_ui_egui::{FigApp, control};
@@ -17,6 +17,7 @@ const MAX_IMAGE_SIDE: f64 = 4096.0;
 const MAX_IMAGE_SCALE: f64 = 4.0;
 const MAX_LISTED: usize = 100;
 const MAX_DEPTH: u64 = 64;
+const EMPTY_PAGE: (f64, f64) = (960.0, 640.0);
 const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
 const CHANGED: &str = "the document changed";
 const GONE: &str = "this is no longer in the design";
@@ -29,6 +30,19 @@ struct Call {
     params: String,
     bytes: Vec<u8>,
     resolve: js_sys::Function,
+}
+
+impl Call {
+    fn reply(&self, result: Result<JsValue, String>, state: &str) {
+        let reply = js_sys::Object::new();
+        let (key, value) = match result {
+            Ok(value) => ("result", value),
+            Err(error) => ("error", error.into()),
+        };
+        js_sys::Reflect::set(&reply, &key.into(), &value).ok();
+        js_sys::Reflect::set(&reply, &"state".into(), &state.into()).ok();
+        self.resolve.call1(&JsValue::NULL, &reply).ok();
+    }
 }
 
 struct Current {
@@ -88,6 +102,9 @@ pub fn install(ctx: egui::Context) {
     let call = Closure::<dyn FnMut(String, String, js_sys::Uint8Array) -> js_sys::Promise>::new(move |method: String, params: String, bytes: js_sys::Uint8Array| {
         let ctx = ctx.clone();
         js_sys::Promise::new(&mut |resolve, _| {
+            if method == "cancelEdits" {
+                cancel_edits(&params);
+            }
             let call = Call { method: method.clone(), params: params.clone(), bytes: bytes.to_vec(), resolve };
             CALLS.with_borrow_mut(|calls| calls.push_back(call));
             ctx.request_repaint();
@@ -98,18 +115,25 @@ pub fn install(ctx: egui::Context) {
     }
 }
 
+fn turn_of(params: &str) -> Option<Value> {
+    serde_json::from_str::<Value>(params).ok()?.get("turn").cloned()
+}
+
+fn cancel_edits(params: &str) {
+    let stopped = turn_of(params);
+    let waiting = CALLS.with_borrow_mut(std::mem::take);
+    let (own, others): (VecDeque<Call>, VecDeque<Call>) = waiting.into_iter().partition(|call| stopped.is_some() && turn_of(&call.params) == stopped);
+    CALLS.with_borrow_mut(|calls| *calls = others);
+    for call in own {
+        call.reply(Err("the reply was stopped".to_owned()), &LAST_STATE.with_borrow(String::clone));
+    }
+}
+
 pub fn drain(app: &mut FigApp, ctx: &egui::Context) {
     while CALLS.with_borrow(|calls| calls.front().is_some_and(|call| !(edits(&call.method) && ctx.input(|input| input.pointer.any_down())))) {
         let Some(call) = CALLS.with_borrow_mut(VecDeque::pop_front) else { return };
         let result = serde_json::from_str(&call.params).map_err(|e| e.to_string()).and_then(|params| answer(app, ctx, &call.method, params, &call.bytes));
-        let reply = js_sys::Object::new();
-        let (key, value) = match result {
-            Ok(value) => ("result", value),
-            Err(error) => ("error", error.into()),
-        };
-        js_sys::Reflect::set(&reply, &key.into(), &value).ok();
-        js_sys::Reflect::set(&reply, &"state".into(), &state(app, ctx).to_string().into()).ok();
-        call.resolve.call1(&JsValue::NULL, &reply).ok();
+        call.reply(result, &state(app, ctx).to_string());
         ctx.request_repaint();
     }
 }
@@ -223,7 +247,7 @@ fn answer(app: &mut FigApp, ctx: &egui::Context, method: &str, mut params: Value
     {
         return Err(CHANGED.to_owned());
     }
-    let about_front = matches!(method, "finishEdit" | "show" | "inspect" | "goTo") || method == "image";
+    let about_front = matches!(method, "finishEdit" | "show" | "inspect" | "goTo") || method == "image" && params["revision"].is_null();
     if about_front && front(app).is_none() {
         return Err(NOT_IN_FRONT.to_owned());
     }
@@ -241,7 +265,7 @@ fn answer(app: &mut FigApp, ctx: &egui::Context, method: &str, mut params: Value
     let ds = app.session.ds().ok();
     let version = ds.is_some_and(|ds| ds.preview.is_some()) && params["command"] != "version.exitPreview";
     let text_preview = ds.is_some_and(|ds| ds.text_preview.is_some());
-    let shown = version && method == "image";
+    let shown = version && method == "image" && params["revision"].is_null();
     if !theme && (shown || (version || text_preview) && matches!(method, "run" | "show" | "inspect" | "goTo")) {
         return Err(PREVIEWING.to_owned());
     }
@@ -256,7 +280,19 @@ fn answer(app: &mut FigApp, ctx: &egui::Context, method: &str, mut params: Value
             if !bytes.is_empty() {
                 params["params"]["data"] = base64::engine::general_purpose::STANDARD.encode(bytes).into();
             }
-            control::handle(app, ctx, "engine.execute", &params).map(text)
+            let batch = params["command"] == "command.batch";
+            let before = app.session.ds().ok().filter(|_| batch).map(|ds| (ds.uid, content(ds), ds.doc.clone(), ds.history.clone()));
+            let result = control::handle(app, ctx, "engine.execute", &params);
+            if let Some((uid, revision, doc, history)) = before
+                && let Some(ds) = app.session.docs.iter_mut().find(|ds| ds.uid == uid)
+                && ds.interaction.is_none()
+                && !Arc::ptr_eq(&ds.doc, &doc)
+                && content(ds) == revision
+            {
+                ds.doc = doc;
+                ds.history = history;
+            }
+            result.map(text)
         }
         "inspect" => {
             params["depth"] = params["depth"].as_u64().unwrap_or(MAX_DEPTH).min(MAX_DEPTH).into();
@@ -270,10 +306,19 @@ fn answer(app: &mut FigApp, ctx: &egui::Context, method: &str, mut params: Value
             let list = all_commands().iter().map(|c| json!({"id": c.id, "label": c.label, "params": c.params, "menu": c.menu(), "edits": c.history}));
             Ok(text(list.collect()))
         }
+        "cancelEdits" => Ok(JsValue::NULL),
+        "hold" => hold(app, &params).map(|()| JsValue::NULL),
+        "compare" => compare(app, &params).map(text),
         "goTo" => go_to(app, &params).map(|()| JsValue::NULL),
         "image" => image(app, &params),
         _ => Err(format!("unknown method `{method}`")),
     }
+}
+
+fn hold(app: &mut FigApp, params: &Value) -> Result<(), String> {
+    let ds = app.session.docs.iter_mut().find(|ds| params["document"] == key(ds)).ok_or("that design is closed")?;
+    ds.held = params["held"] == true;
+    Ok(())
 }
 
 fn go_to(app: &mut FigApp, params: &Value) -> Result<(), String> {
@@ -301,15 +346,126 @@ fn go_to(app: &mut FigApp, params: &Value) -> Result<(), String> {
     }
 }
 
+fn at_revision(ds: &DocState, revision: u64) -> Option<Arc<Document>> {
+    if content(ds) == revision {
+        return Some(ds.document_itself().clone());
+    }
+    let mut steps = ds.history.undo.iter().chain(&ds.history.redo);
+    steps.find(|step| CONTENTS.with_borrow(|contents| contents.find(&step.doc)) == Some(revision)).map(|step| step.doc.clone())
+}
+
+fn named<'a>(app: &'a FigApp, wanted: &Value) -> Result<&'a DocState, String> {
+    app.session.docs.iter().find(|ds| *wanted == key(ds)).ok_or_else(|| "that design is closed".to_owned())
+}
+
+fn runs_up_to(places: impl Iterator<Item = usize>) -> Vec<usize> {
+    let mut ends: Vec<usize> = Vec::new();
+    let length = |place| {
+        let length = ends.partition_point(|end| *end < place);
+        match ends.get_mut(length) {
+            Some(end) => *end = place,
+            None => ends.push(place),
+        }
+        length
+    };
+    places.map(length).collect()
+}
+
+fn reordered(before: &[NodeId], after: &[NodeId]) -> Vec<NodeId> {
+    let places: HashMap<NodeId, usize> = before.iter().enumerate().map(|(place, id)| (*id, place)).collect();
+    let kept: Vec<(NodeId, usize)> = after.iter().filter_map(|id| Some((*id, *places.get(id)?))).collect();
+    let up_to = runs_up_to(kept.iter().map(|(_, place)| *place));
+    let mut from = runs_up_to(kept.iter().rev().map(|(_, place)| before.len() - place));
+    from.reverse();
+    let longest = up_to.iter().max().copied().unwrap_or_default();
+    let in_longest = |index: usize| up_to[index] + from[index] == longest;
+    let mut choices = vec![0; longest + 1];
+    (0..kept.len()).filter(|index| in_longest(*index)).for_each(|index| choices[up_to[index]] += 1);
+    let moved = (0..kept.len()).filter(|index| !in_longest(*index) || choices[up_to[*index]] > 1);
+    moved.map(|index| kept[index].0).collect()
+}
+
+fn compare(app: &FigApp, params: &Value) -> Result<Value, String> {
+    let ds = named(app, &params["document"])?;
+    let step = |key: &str| params[key].as_u64().and_then(|revision| at_revision(ds, revision)).ok_or("the editor no longer keeps that step");
+    let (before, after) = (step("from")?, step("to")?);
+    let touched: Vec<NodeId> = after.changed_ids(&before, usize::MAX).unwrap_or_default();
+    let either = |id: NodeId| after.node(id).or_else(|| before.node(id));
+    let page_of = |id: NodeId| after.page_of(id).or_else(|| before.page_of(id));
+    let (pages, mut layers): (Vec<NodeId>, Vec<NodeId>) = touched.into_iter().partition(|id| either(*id).is_some_and(|node| node.is_page()));
+    let moved = pages.iter().chain(&layers).filter_map(|page| Some(reordered(&before.node(*page)?.children, &after.node(*page)?.children))).flatten();
+    let moved: Vec<NodeId> = moved.collect();
+    let restacked: HashSet<NodeId> = moved.iter().copied().collect();
+    let known: HashSet<NodeId> = layers.iter().copied().collect();
+    layers.extend(moved.into_iter().filter(|id| !known.contains(id)));
+    let outside: HashSet<NodeId> = layers.iter().flat_map(|id| [before.node(*id), after.node(*id)]).flatten().filter_map(|node| node.parent).collect();
+    let added = |id: &NodeId| before.node(*id).is_none() && after.node(*id).is_some_and(|node| node.parent.is_none_or(|parent| before.node(parent).is_some() || after.node(parent).is_some_and(|parent| parent.is_page())));
+    let reshaped = |id: NodeId| match (before.node(id), after.node(id)) {
+        (Some(old), Some(new)) => (old.transform, old.width, old.height) != (new.transform, new.width, new.height),
+        _ => true,
+    };
+    let changed = |id: &NodeId| {
+        let (Some(old), Some(new)) = (before.node(*id), after.node(*id)) else { return false };
+        if !outside.contains(id) || restacked.contains(id) {
+            return true;
+        }
+        let mut same = Node { children: new.children.clone(), ..old.clone() };
+        if old.children.iter().chain(&new.children).any(|child| reshaped(*child)) {
+            let wraps = matches!(new.kind, NodeKind::Group | NodeKind::BooleanOp { .. });
+            let fits = |sizing: Sizing| wraps || new.layout.is_some() && sizing != Sizing::Fixed;
+            let placed = !new.child_layout.absolute && new.parent.and_then(|parent| after.node(parent)).is_some_and(|parent| parent.layout.is_some());
+            if wraps || placed {
+                same.transform = new.transform;
+            }
+            if fits(new.child_layout.sizing_h) {
+                same.width = new.width;
+            }
+            if fits(new.child_layout.sizing_v) {
+                same.height = new.height;
+            }
+        }
+        same != *new
+    };
+    layers.retain(|id| !outside.contains(id) || either(*id).is_none() || reshaped(*id) || changed(id));
+    let on_page = |page: NodeId| layers.iter().copied().filter(move |id| page_of(*id) == Some(page));
+    let page = if on_page(ds.page).next().is_some() {
+        Some(ds.page)
+    } else {
+        let other = layers.iter().find_map(|id| page_of(*id));
+        other.or_else(|| pages.iter().copied().find(|page| *page == ds.page)).or_else(|| pages.first().copied())
+    };
+    let removed = |id: &NodeId| after.node(*id).is_none() && before.node(*id).is_some_and(|node| node.parent.is_none_or(|parent| after.node(parent).is_some()));
+    let listed = |keep: &dyn Fn(&NodeId) -> bool| {
+        let mut found: Vec<NodeId> = layers.iter().copied().filter(keep).collect();
+        found.sort_by_key(|id| page_of(*id) != page);
+        let layers: Vec<Value> = found.iter().take(MAX_LISTED).filter_map(|id| either(*id).map(|node| json!({"id": id, "name": node.name}))).collect();
+        json!({"count": found.len(), "layers": layers})
+    };
+    let area = page.and_then(|page| {
+        let painted = on_page(page).flat_map(|id| [before.world_render_bounds(id), after.world_render_bounds(id)]).flatten();
+        let whole = [&before, &after].into_iter().filter_map(|doc| painted_bounds(doc, &doc.node(page)?.children));
+        let seen = Rect::from_center_size((ds.view.cx, ds.view.cy), EMPTY_PAGE);
+        painted.reduce(|all, bounds| all.union(bounds)).or_else(|| whole.reduce(|all, bounds| all.union(bounds))).or(Some(seen))
+    });
+    let on_picture = |keep: &dyn Fn(&NodeId) -> bool| page.into_iter().flat_map(on_page).filter(keep).take(MAX_LISTED).collect::<Vec<_>>();
+    let shown = Some(on_picture(&added)).filter(|ids| !ids.is_empty()).unwrap_or_else(|| on_picture(&changed));
+    Ok(json!({"page": page, "area": area.map(area_of), "added": listed(&added), "changed": listed(&changed), "removed": listed(&removed), "shown": shown}))
+}
+
 fn image(app: &FigApp, params: &Value) -> Result<JsValue, String> {
-    let ds = app.session.ds().map_err(|e| e.to_string())?;
-    let mut doc = ds.document_itself().in_srgb();
+    let ds = if params["document"].is_null() { app.session.ds().map_err(|e| e.to_string())? } else { named(app, &params["document"])? };
+    let doc = match params["revision"].as_u64() {
+        Some(revision) => at_revision(ds, revision).ok_or("the editor no longer keeps that step")?,
+        None => ds.document_itself().clone(),
+    };
+    let mut doc = doc.in_srgb();
     let layer = (!params["layer"].is_null()).then(|| id_of(&params["layer"]).ok_or("`layer` must be a layer id")).transpose()?;
     let page = match layer {
         Some(id) => doc.page_of(id).ok_or("that layer does not exist")?,
-        None => ds.page,
+        None => id_of(&params["page"]).unwrap_or(ds.page),
     };
-    let alone = layer.or_else(|| ds.focused());
+    let current = params["revision"].is_null() && page == ds.page;
+    let alone = layer.or_else(|| ds.focused().filter(|_| current));
     unmask(&mut doc, alone);
     let area = match params["area"].as_array() {
         Some(area) => match area.iter().filter_map(Value::as_f64).collect::<Vec<_>>()[..] {

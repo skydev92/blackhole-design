@@ -36,10 +36,16 @@ function reply(response: ServerResponse, status: number, body?: object) {
   response.writeHead(status, body && { "content-type": "application/json" }).end(body && JSON.stringify(body));
 }
 
+const inexact = (value: unknown): boolean =>
+  typeof value === "number"
+    ? Math.abs(value) > Number.MAX_SAFE_INTEGER
+    : typeof value === "object" && value !== null && Object.values(value).some(inexact);
+
 async function callTool(tools: Tool[], params: Record<string, unknown>) {
   const tool = tools.find(({ name }) => name === params.name);
   if (!tool) return { isError: true, content: [{ type: "text", text: "There is no such tool." }] };
   try {
+    if (inexact(params.arguments)) throw new Error("A number here is too large to be read exactly. Give a long layer id as text.");
     return { content: await tool.run((params.arguments ?? {}) as Record<string, unknown>) };
   } catch (error) {
     return { isError: true, content: [{ type: "text", text: (error as Error).message }] };
