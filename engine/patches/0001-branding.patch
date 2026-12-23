@@ -1,5 +1,5 @@
 diff --git a/apps/figcraft-web/src/web.rs b/apps/figcraft-web/src/web.rs
-index c424dbc9..18fdd8b5 100644
+index c424dbc9..4797d4df 100644
 --- a/apps/figcraft-web/src/web.rs
 +++ b/apps/figcraft-web/src/web.rs
 @@ -201,7 +201,10 @@ pub fn start() {
@@ -14,6 +14,18 @@ index c424dbc9..18fdd8b5 100644
              }
          }
      });
+@@ -504,10 +507,7 @@ impl Services for WebServices {
+     /// The page itself goes to `url` (an Open link action that doesn't open a new tab). Only web
+     /// and mail links reach here ([`figcraft_engine::doc_urls::openable`]).
+     fn open_url_here(&mut self, url: &str) {
+-        let Some(window) = web_sys::window() else { return };
+-        if let Err(e) = window.location().set_href(url) {
+-            log::error!("couldn't open {url}: {e:?}");
+-        }
++        self.open_url(url);
+     }
+     fn reduce_motion(&self) -> bool {
+         self.reduce_motion.as_ref().is_some_and(web_sys::MediaQueryList::matches)
 diff --git a/crates/engine/src/keymap.rs b/crates/engine/src/keymap.rs
 index 4ca8d919..e2ab3f88 100644
 --- a/crates/engine/src/keymap.rs
@@ -437,15 +449,16 @@ index a503ea02..8c35de9c 100644
          label: tr(label).into(),
          keys: vec![tr(if platform == Platform::Mac { mac } else { other }).to_string()],
 diff --git a/crates/ui-egui/src/present/chrome.rs b/crates/ui-egui/src/present/chrome.rs
-index 10257f86..eaa9393f 100644
+index 10257f86..3d2b77af 100644
 --- a/crates/ui-egui/src/present/chrome.rs
 +++ b/crates/ui-egui/src/present/chrome.rs
-@@ -256,11 +256,11 @@ fn full(app: &mut FigApp, ui: &mut Ui, pres: &mut Presenter, host: Host) -> Opti
+@@ -256,11 +256,12 @@ fn full(app: &mut FigApp, ui: &mut Ui, pres: &mut Presenter, host: Host) -> Opti
      // anything draws, and left to a comment being typed.
      let close_key = !typing && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::W));
      // Cmd/Ctrl+\ hides and shows the bars, as it hides and shows the editor's UI.
 -    if !typing && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Backslash)) {
-+    if !typing && ctx.input_mut(|i| !i.modifiers.alt && i.consume_key(egui::Modifiers::COMMAND, egui::Key::Backslash)) {
++    let exact = |event: &egui::Event| matches!(event, egui::Event::Key { key: egui::Key::Backslash, pressed: true, modifiers, .. } if modifiers.matches_exact(egui::Modifiers::COMMAND));
++    if !typing && ctx.input(|i| i.events.iter().any(exact)) && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Backslash)) {
          action = Some(BarAction::HideUi);
      }
      // Cmd/Ctrl+L copies a link to the prototype from the frame on screen.
@@ -454,7 +467,7 @@ index 10257f86..eaa9393f 100644
          app.clipboard_set_text(&figcraft_engine::cmd::proto::present_link(pres.current));
          app.toast(tr("Link copied"));
      }
-@@ -1022,7 +1022,8 @@ pub fn pane_id() -> Id {
+@@ -1022,7 +1023,8 @@ pub fn pane_id() -> Id {
  /// text field has the keyboard (`chrome.keys`). Read before the prototype takes the keys, and
  /// gives the frame on screen as the key is pressed (the prototype can move on in the same frame).
  fn pane_link_key(ui: &Ui, p: &Presenter, rect: Rect, chrome: Chrome, windowed: bool) -> Option<NodeId> {
