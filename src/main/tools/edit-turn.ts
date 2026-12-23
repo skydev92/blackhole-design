@@ -24,6 +24,8 @@ const MARGIN = 24;
 
 export type Permission = { covers(document: EditorDocument): boolean; worksOn(document: string): void };
 
+export type Picture = string | Uint8Array | (() => Promise<Uint8Array>);
+
 type Changes = Pick<AgentEdit, "documentKey" | "documentName" | "before" | "after" | "mixed">;
 
 type Placement = {
@@ -74,7 +76,7 @@ export class EditTurn {
   constructor(
     readonly turnId: string,
     private readonly bridge: EditorBridge,
-    private readonly images: Map<string, string | Uint8Array>,
+    private readonly images: Map<string, Picture>,
     private readonly about: MessageContext | null | undefined,
     private seen: EditorDocument | null,
     private readonly leftOut: boolean,
@@ -189,7 +191,7 @@ export class EditTurn {
     });
   }
 
-  addImage(name: string, picture: string | Uint8Array) {
+  addImage(name: string, picture: Picture) {
     this.images.set(name, picture);
   }
 
@@ -203,7 +205,8 @@ export class EditTurn {
       const names = [...this.images.keys()].map((known) => JSON.stringify(known)).join(", ") || "none";
       throw new Error(`There is no picture called ${JSON.stringify(name)}. Available pictures: ${names}.`);
     }
-    const bytes = await this.bridge.upright(typeof picture === "string" ? await readFile(picture) : picture);
+    const read = typeof picture === "function" ? picture : async () => (typeof picture === "string" ? readFile(picture) : picture);
+    const bytes = await this.bridge.upright(await read());
     this.checkOpen();
     return bytes;
   }

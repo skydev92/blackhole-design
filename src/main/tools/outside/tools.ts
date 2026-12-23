@@ -52,7 +52,7 @@ const placeTool = (tool: Tool, grant: Grant | undefined, turn: EditTurn | undefi
   run: async (input) => {
     if (!grant || !turn) throw new Error("No chat is connected.");
     const image = randomUUID();
-    turn.addImage(image, await readPicture(grant, String(input.image ?? ""), thread));
+    turn.addImage(image, () => readPicture(grant, String(input.image ?? ""), thread));
     return tool.run({ ...input, image }).finally(() => turn.dropImage(image));
   },
 });

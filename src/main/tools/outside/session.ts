@@ -26,6 +26,7 @@ const YIELDS_AFTER = 10_000;
 const MOST_CHANGES = 300;
 
 export class Grant {
+  readonly id = randomUUID();
   private readonly designs = new Set<string>();
   private allowed = false;
 
@@ -233,7 +234,7 @@ export class OutsideSession implements Worker {
               : `No design is open now. It can then read and change designs that you allow${files}.`,
         };
     const { signal } = this.open;
-    if (await this.around.questions.ask(`${agent} ${folder} ${subject || design?.key}`, { agent, ...question }, signal))
+    if (await this.around.questions.ask(`${this.grant.id} ${subject || design?.key}`, { agent, ...question }, signal))
       this.grant.give(design?.blank ? undefined : design?.key);
     else if (!signal.aborted) this.refused.add(subject);
   }
