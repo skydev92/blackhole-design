@@ -5,7 +5,7 @@ import { AGENT_IDS, type AgentId } from "@shared/agent";
 import { app } from "electron";
 import { isInside, isNetworkPath, realPath } from "../../files/disk";
 
-type Access = { folders: string[] };
+type Access = { editsIn: string[] };
 
 export type ChatApps = Partial<Record<AgentId, Access>>;
 
@@ -25,10 +25,10 @@ export function writePrivate(path: string, value: object) {
 
 function load(): ChatApps {
   try {
-    const raw = JSON.parse(readFileSync(file(), "utf8")) as Record<string, { folders?: unknown } | undefined>;
+    const raw = JSON.parse(readFileSync(file(), "utf8")) as Record<string, { editsIn?: unknown } | undefined>;
     const known = AGENT_IDS.filter((id) => raw[id]).map((id) => {
-      const folders = raw[id]?.folders;
-      return [id, { folders: Array.isArray(folders) ? folders.filter((folder) => typeof folder === "string") : [] }];
+      const folders = raw[id]?.editsIn;
+      return [id, { editsIn: Array.isArray(folders) ? folders.filter((folder) => typeof folder === "string") : [] }];
     });
     return Object.fromEntries(known);
   } catch {
@@ -48,8 +48,8 @@ export function saveChatApps(next: ChatApps) {
 
 export function rememberFolder(id: AgentId, folder: string) {
   const access = chatApps()[id];
-  if (access && !access.folders.includes(folder))
-    saveChatApps({ ...chatApps(), [id]: { ...access, folders: [folder, ...access.folders] } });
+  if (access && !access.editsIn.includes(folder))
+    saveChatApps({ ...chatApps(), [id]: { ...access, editsIn: [folder, ...access.editsIn] } });
 }
 
 export function workFolder(given: string) {

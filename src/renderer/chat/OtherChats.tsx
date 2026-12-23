@@ -73,7 +73,7 @@ export function OtherChats() {
   const { questions, work, results } = useOutside();
   if (!questions.length && !work.length && !results.length) return null;
   return (
-    <section aria-label="Other chat apps" className="max-h-3/5 shrink-0 overflow-y-auto border-line border-b px-3 py-2.5">
+    <section aria-label="Other chat apps" className="max-h-3/5 overflow-y-auto border-line border-b px-3 py-2.5">
       <ul className="flex flex-col gap-2.5">
         {questions.map((question) => (
           <Question key={question.id} {...question} />

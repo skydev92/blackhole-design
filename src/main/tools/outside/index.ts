@@ -175,7 +175,7 @@ export function serveOutside(
   };
   const sessionWith = (id: string) => [...sessions.values()].find((session) => session.id === id);
   ipcMain.handle("outside:list", () => AGENT_IDS.filter((id) => chatApps()[id]));
-  ipcMain.handle("outside:add", (_event, id: AgentId) => change({ ...chatApps(), [id]: chatApps()[id] ?? { folders: [] } }));
+  ipcMain.handle("outside:add", (_event, id: AgentId) => change({ ...chatApps(), [id]: chatApps()[id] ?? { editsIn: [] } }));
   ipcMain.handle("outside:remove", (_event, id: AgentId) => {
     const { [id]: _removed, ...others } = chatApps();
     return change(others);

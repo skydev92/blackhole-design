@@ -36,7 +36,7 @@ export class Grant {
   ) {}
 
   get isGiven() {
-    return this.allowed || (this.folder !== undefined && chatApps()[this.agent]?.folders.includes(this.folder) === true);
+    return this.allowed || (this.folder !== undefined && chatApps()[this.agent]?.editsIn.includes(this.folder) === true);
   }
 
   give(design: string | undefined) {
