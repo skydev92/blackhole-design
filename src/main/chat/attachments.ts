@@ -7,6 +7,7 @@ import type { EditorBridge } from "../editor/bridge";
 import { conversationFile, saveFile } from "./store";
 
 const MAX_TEXT_BYTES = 200 * 1024;
+const PLACED_AS_IS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
 const SHOWN_AS_IS = new Set([".png", ".jpg", ".jpeg"]);
 const MAX_AS_IS_BYTES = 3 * 1024 * 1024;
 
@@ -89,4 +90,14 @@ export async function composeInput(turn: ChatTurn): Promise<AgentInput> {
     images: [...[context?.file, context?.surroundings].flatMap((file) => (file ? [path(file)] : [])), ...images],
     documents: sendsPages ? [] : of("pdf").map(({ file }) => path(file)),
   };
+}
+
+export function attachedImages({ conversationId, attachments }: ChatTurn) {
+  return new Map(
+    withUniqueNames(attachments).flatMap(({ name, kind, file: original, agentFiles }) =>
+      (kind === "image" && PLACED_AS_IS.has(extname(original)) ? [original] : agentFiles).map(
+        (file, index) => [kind === "pdf" ? `${name} page ${index + 1}` : name, conversationFile(conversationId, file)] as const,
+      ),
+    ),
+  );
 }

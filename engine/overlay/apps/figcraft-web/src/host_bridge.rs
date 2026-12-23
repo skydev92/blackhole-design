@@ -9,9 +9,12 @@ use figcraft_engine::board::is_board;
 use figcraft_engine::doc::geom::kurbo::{Line, ParamCurve as _, PathSeg};
 use figcraft_engine::doc::geom::{Affine, BezPath, Point, Rect, Shape as _, Vec2, transform_rect_bbox};
 use figcraft_engine::doc::geometry::shape_path;
-use figcraft_engine::doc::{Document, MaskType, Node, NodeId, NodeKind, Sizing, each_repeat};
+use figcraft_engine::doc::color::{BlendMode, ImageScaleMode, Paint, PaintKind};
+use figcraft_engine::doc::{Document, Effect, EffectKind, MaskType, Node, NodeId, NodeKind, Sizing, StrokeAlign, each_repeat};
 use figcraft_engine::params::id_of;
 use figcraft_engine::{DocState, ToolId, all_commands};
+use figcraft_render::retained::pattern_sources_of;
+use figcraft_render::shadow::outline_caster;
 use figcraft_ui_egui::{FigApp, control};
 use serde_json::{Value, json};
 use wasm_bindgen::{JsCast as _, JsValue, closure::Closure};
@@ -29,6 +32,9 @@ const FOCUSED: &str = "Leave Focus view to mark an area.";
 const GONE: &str = "this is no longer in the design";
 const NOT_IN_FRONT: &str = "no design is in front";
 const BUSY: &str = "the person is in the middle of an edit in the editor";
+const MASKED: &str = "the layers here end with a mask, which would cut the picture; group the mask with its layers first";
+const UNFOCUS: &str = "Leave Focus view to add the picture.";
+const ALTERED: &str = "that picture was changed after it was placed, so it was left as it is; tell the person what is left to do";
 const PREVIEWING: &str = "the editor shows a preview, not the design itself; close it first";
 
 struct Call {
@@ -171,7 +177,7 @@ pub fn publish_state(app: &FigApp, ctx: &egui::Context) {
 }
 
 fn edits(method: &str) -> bool {
-    matches!(method, "run" | "show" | "goTo")
+    matches!(method, "run" | "show" | "goTo" | "placeImage")
 }
 
 fn away(app: &FigApp) -> bool {
@@ -259,7 +265,7 @@ fn answer(app: &mut FigApp, ctx: &egui::Context, method: &str, mut params: Value
     {
         return Err(CHANGED.to_owned());
     }
-    let about_front = matches!(method, "finishEdit" | "show" | "inspect" | "goTo" | "layersIn") || method == "image" && params["revision"].is_null();
+    let about_front = matches!(method, "finishEdit" | "show" | "inspect" | "goTo" | "layersIn" | "placeImage" | "original") || method == "image" && params["revision"].is_null();
     if about_front && front(app).is_none() {
         return Err(NOT_IN_FRONT.to_owned());
     }
@@ -281,7 +287,7 @@ fn answer(app: &mut FigApp, ctx: &egui::Context, method: &str, mut params: Value
     let version = ds.is_some_and(|ds| ds.preview.is_some()) && params["command"] != "version.exitPreview";
     let text_preview = ds.is_some_and(|ds| ds.text_preview.is_some());
     let shown = version && method == "image" && params["revision"].is_null();
-    if !theme && (shown || (version || text_preview) && matches!(method, "run" | "show" | "inspect" | "goTo")) {
+    if !theme && (shown || (version || text_preview) && matches!(method, "run" | "show" | "inspect" | "goTo" | "placeImage" | "original")) {
         return Err(PREVIEWING.to_owned());
     }
     let text = |value: Value| exact(value).to_string().into();
@@ -324,6 +330,8 @@ fn answer(app: &mut FigApp, ctx: &egui::Context, method: &str, mut params: Value
         "cancelEdits" => Ok(JsValue::NULL),
         "hold" => hold(app, &params).map(|()| JsValue::NULL),
         "compare" => compare(app, &params).map(text),
+        "original" => original(app, ctx, &params).map(text),
+        "placeImage" => place_image(app, &params, bytes).map(text),
         "layersIn" => layers_in(app, &params).map(text),
         "goTo" => go_to(app, &params).map(|()| JsValue::NULL),
         "image" => image(app, &params),
@@ -582,6 +590,179 @@ fn layer(doc: &Document, id: NodeId) -> Option<Value> {
     Some(json!({"id": id, "name": node.name, "kind": node.kind.type_name(), "bounds": doc.world_bounds(id).map(area_of)}))
 }
 
+fn is_image(paint: &Paint) -> bool {
+    matches!(paint.kind, PaintKind::Image(_))
+}
+
+fn covering(wide: f64, tall: f64, [x, y, width, height]: [f64; 4]) -> [f64; 4] {
+    let scale = (width / wide).max(height / tall);
+    let (across, down) = (wide * scale, tall * scale);
+    [x + (width - across) / 2.0, y + (height - down) / 2.0, across, down]
+}
+
+fn on_top(doc: &Document, parent: &Node) -> Option<usize> {
+    if parent.layout.as_ref().is_some_and(|layout| layout.reverse_z) {
+        return Some(0);
+    }
+    let last = doc.paint_runs(parent).pop().and_then(|run| doc.node(*parent.children.get(run.start)?));
+    (parent.is_page() || !last.is_some_and(|first| first.is_mask && first.visible)).then_some(parent.children.len())
+}
+
+fn takes_pictures(doc: &Document, node: &Node) -> bool {
+    let blurs_behind = node.effects.iter().filter(|effect| effect.visible).all(|effect| matches!(effect.kind, EffectKind::BackgroundBlur(_)));
+    let solid = node.opacity >= 1.0 && matches!(node.blend, BlendMode::Normal | BlendMode::PassThrough);
+    node.kind == NodeKind::Frame && !node.is_board_atom() && !node.locked && !node.is_mask && solid && (blurs_behind || outline_caster(doc, node).is_some())
+}
+
+fn holder(doc: &Document, page: NodeId, area: Rect) -> Option<(NodeId, usize)> {
+    let covers = |id: NodeId| {
+        let world = doc.world_transform(id);
+        let edge = doc.node(id).filter(|node| node.has_visible_stroke() && node.stroke.align != StrokeAlign::Outside).map_or(0.0, |node| {
+            let weight = node.stroke.sides.map_or(node.stroke.weight, |sides| sides.into_iter().fold(0.0, f64::max));
+            weight * world.determinant().abs().sqrt()
+        });
+        let area = area.inset(edge);
+        let within = |node: &Node| node.local_rect().inflate(1e-6, 1e-6).contains_rect(box_around(area, world.inverse()));
+        let inner = area.inset(-1e-3 * area.width().min(area.height()));
+        let encloses = |path: BezPath| path.winding(inner.center()) != 0 && !path.segments().any(|part| cuts_through(part, inner));
+        doc.node(id).is_some_and(|node| node.visible && world.determinant().is_normal() && within(node) && outline(doc, node).is_some_and(encloses))
+    };
+    let crosses = |id: NodeId| {
+        let shown = doc.node(id).is_some_and(|node| node.visible && node.opacity > 0.0);
+        let blur = doc.subtree(id).into_iter().filter_map(|id| doc.node(id)).flat_map(|node| &node.effects).map(Effect::backdrop_radius).fold(0.0, f64::max);
+        let reach = if blur > 0.0 { blur * 1.5 + 3.0 } else { 0.0 };
+        let shared = figcraft_render::paint_bounds(doc, id).filter(|_| shown).map(|bounds| bounds.inflate(reach, reach).intersect(area));
+        shared.is_some_and(|shared| shared.width() > 1e-6 && shared.height() > 1e-6)
+    };
+    let tiled: HashSet<NodeId> = doc.nodes().flat_map(pattern_sources_of).collect();
+    let mut found = None;
+    let mut inside = doc.node(page);
+    while let Some(parent) = inside {
+        found = on_top(doc, parent).map(|index| (parent.id, index)).or(found);
+        let runs = runs(doc, parent).into_iter().map(|run| parent.children.get(run).unwrap_or_default());
+        let topmost = runs.filter_map(|run| Some((*run.iter().rfind(|id| crosses(**id))?, run.len() == 1))).last();
+        inside = topmost.filter(|(id, alone)| *alone && covers(*id) && !tiled.contains(id)).and_then(|(id, _)| doc.node(id)).filter(|node| takes_pictures(doc, node));
+    }
+    found
+}
+
+fn picture_of(node: &Node) -> Option<usize> {
+    node.fills.iter().rposition(|fill| fill.visible && is_image(fill))
+}
+
+fn original(app: &mut FigApp, ctx: &egui::Context, params: &Value) -> Result<Value, String> {
+    let id = id_of(&params["layer"]).ok_or("`layer` must be a layer id")?;
+    let ds = app.session.ds().map_err(|e| e.to_string())?;
+    let index = ds.document_itself().node(id).and_then(picture_of).ok_or("that layer has no picture")?;
+    control::handle(app, ctx, "engine.execute", &json!({"command": "image.data", "params": {"ids": [id], "index": index}}))
+}
+
+fn into_layer(doc: &Document, base: &Document, id: NodeId, hash: &str, (wide, tall): (f64, f64), data: Value) -> Result<Vec<Value>, String> {
+    let node = doc.node(id).ok_or("that layer does not exist")?;
+    let Some(index) = picture_of(node) else {
+        return Ok(vec![json!({"command": "image.place", "params": {"target": id, "data": data, "mode": "fill"}})]);
+    };
+    let mut steps = vec![json!({"command": "image.replace", "params": {"ids": [id], "index": index, "data": data}})];
+    let mut fills = node.fills.clone();
+    let base = if base.node(id).is_some() { base } else { doc };
+    let first = base.node(id).and_then(|node| match &node.fills[picture_of(node)?].kind {
+        PaintKind::Image(image) => Some((image.crop?, image.image.clone())),
+        _ => None,
+    });
+    if let PaintKind::Image(image) = &mut fills[index].kind
+        && let Some((crop, picture)) = first
+        && let Some(old) = base.images.get(&picture)
+    {
+        let shape = |(wide, tall): (f64, f64)| wide / tall;
+        let change = shape(image.rotated_size(wide, tall)) / shape(image.rotated_size(f64::from(old.width), f64::from(old.height)));
+        let (across, down) = (change.recip().min(1.0), change.min(1.0));
+        let [a, b, c, d, e, f] = crop;
+        image.crop = Some([a * across, b * down, c * across, d * down, (e - 0.5) * across + 0.5, (f - 0.5) * down + 0.5]);
+        image.image = hash.to_owned();
+        image.rendition = None;
+        steps.push(json!({"command": "node.set", "params": {"ids": [id], "fills": fills}}));
+    }
+    Ok(steps)
+}
+
+fn into_area(doc: &Document, page: NodeId, area: [f64; 4], covers: [f64; 4], hash: &str, (wide, tall): (f64, f64), name: &Value, data: Value, replaced: Option<(NodeId, usize)>) -> Result<Vec<Value>, String> {
+    let [x, y, width, height] = area;
+    let [left, top, across, down] = covering(wide, tall, covers);
+    let crop = [width / across, 0.0, 0.0, height / down, (x - left) / across, (y - top) / down];
+    let mut paint = Paint::image(hash.to_owned(), ImageScaleMode::Crop);
+    if let PaintKind::Image(image) = &mut paint.kind {
+        image.crop = Some(crop);
+    }
+    if let Some((id, index)) = replaced {
+        let replace = json!({"command": "image.replace", "params": {"ids": [id], "index": index, "data": data}});
+        return Ok(vec![replace, json!({"command": "node.set", "params": {"ids": [id], "fills": [paint]}})]);
+    }
+    let (parent, index) = holder(doc, page, Rect::new(x, y, x + width, y + height)).ok_or(MASKED)?;
+    let layer = json!({"$ref": "picture"});
+    let place = json!({"x": x, "y": y, "width": width, "height": height, "parent": page, "name": name, "data": data});
+    let mut steps = vec![
+        json!({"command": "image.place", "as": "picture", "params": place}),
+        json!({"command": "node.set", "params": {"ids": [layer], "fills": [paint]}}),
+    ];
+    if parent != page {
+        if doc.node(parent).is_some_and(|node| node.layout.is_some()) {
+            steps.push(json!({"command": "node.set", "params": {"ids": [layer], "absolute": true}}));
+        }
+        steps.push(json!({"command": "node.reparent", "params": {"ids": [layer], "parent": parent, "index": index}}));
+    }
+    Ok(steps)
+}
+
+fn place_image(app: &mut FigApp, params: &Value, bytes: &[u8]) -> Result<Value, String> {
+    let (wide, tall) = figcraft_render::images::dimensions(bytes).ok_or("that picture cannot be read")?;
+    let size = (f64::from(wide), f64::from(tall));
+    let ds = app.session.ds().map_err(|e| e.to_string())?;
+    let doc = ds.document_itself();
+    let hash = figcraft_format::image_hash(bytes);
+    let data: Value = base64::engine::general_purpose::STANDARD.encode(bytes).into();
+    let name = if params["name"].is_string() { params["name"].clone() } else { "Picture".into() };
+    let earlier = &params["replaces"];
+    let replaced = id_of(&earlier["layer"]).map(|id| Ok::<_, String>((id, doc.node(id).ok_or(ALTERED)?))).transpose()?;
+    let base = earlier["base"].as_u64().and_then(|revision| at_revision(ds, revision));
+    if let Some((id, node)) = replaced {
+        let placed = earlier["revision"].as_u64().and_then(|revision| at_revision(ds, revision));
+        let same = placed.is_some_and(|placed| placed.node(id) == Some(node) && placed.world_transform(id) == doc.world_transform(id));
+        if !same || (params["layer"].is_null() && doc.page_of(id) != Some(ds.page)) {
+            return Err(ALTERED.to_owned());
+        }
+    }
+    let replaced = replaced.and_then(|(id, node)| Some((id, picture_of(node)?)));
+    let target = id_of(&params["layer"]).or(replaced.map(|(id, _)| id));
+    if params["layer"].is_null() && ds.focused().is_some() {
+        return Err(UNFOCUS.to_owned());
+    }
+    let steps = if !params["layer"].is_null() {
+        let id = id_of(&params["layer"]).ok_or("`layer` must be a layer id")?;
+        into_layer(doc, base.as_deref().unwrap_or(doc), id, &hash, size, data)?
+    } else if !params["area"].is_null() {
+        let area = read_area(&params["area"])?;
+        let covers = if params["covers"].is_null() { area } else { read_area(&params["covers"])? };
+        if !(area[2] > 0.0 && area[3] > 0.0 && covers[2] > 0.0 && covers[3] > 0.0) {
+            return Err("the area is empty".to_owned());
+        }
+        into_area(doc, ds.page, area, covers, &hash, size, &name, data, replaced)?
+    } else {
+        doc.node(ds.page).and_then(|page| on_top(doc, page)).ok_or(MASKED)?;
+        let canvas = app.canvas.rect;
+        let room = |side: f32| f64::from(side) * 0.8 / ds.view.zoom;
+        let scale = (room(canvas.width()) / size.0).min(room(canvas.height()) / size.1).min(1.0);
+        let (width, height) = ((size.0 * scale).round().max(1.0), (size.1 * scale).round().max(1.0));
+        let (x, y) = ((ds.view.cx - width / 2.0).round(), (ds.view.cy - height / 2.0).round());
+        vec![json!({"command": "image.place", "params": {"x": x, "y": y, "width": width, "height": height, "name": name, "data": data}})]
+    };
+    app.session.execute("command.batch", &json!({"label": "Place a picture", "commands": steps})).map_err(|e| e.to_string())?;
+    let layers = target.map_or_else(|| app.session.selection().to_vec(), |id| vec![id]);
+    let doc = app.session.ds().map_err(|e| e.to_string())?.document_itself();
+    let bounds = doc.bounds_of(&layers).map(area_of);
+    let within: Vec<NodeId> = layers.iter().flat_map(|id| doc.ancestors(*id)).collect();
+    Ok(json!({"width": wide, "height": tall, "layers": layers, "within": within, "area": bounds, "hash": hash}))
+}
+
 fn covered(app: &FigApp, ctx: &egui::Context, ds: &DocState) -> bool {
     let ui = &app.ui;
     let menu = ui.main_menu || ui.context_menu.is_some() || ui.tool_flyout.is_some() || ui.palette.is_some() || ui.picker.is_some() || egui::Popup::is_any_open(ctx);
@@ -602,11 +783,14 @@ fn overlap(a: Rect, b: Rect) -> bool {
     a.x0 <= b.x1 && a.x1 >= b.x0 && a.y0 <= b.y1 && a.y1 >= b.y0
 }
 
-fn touches(path: &BezPath, area: Rect) -> bool {
+fn cuts_through(part: PathSeg, area: Rect) -> bool {
     let corners = [(area.x0, area.y0), (area.x1, area.y0), (area.x1, area.y1), (area.x0, area.y1)].map(Point::from);
     let edges = [0, 1, 2, 3].map(|at| Line::new(corners[at], corners[(at + 1) % 4]));
-    let crosses = |part: PathSeg| area.contains(part.start()) || area.contains(part.end()) || edges.iter().any(|edge| !part.intersect_line(*edge).is_empty());
-    path.segments().any(crosses) || path.winding(corners[0]) != 0
+    area.contains(part.start()) || area.contains(part.end()) || edges.iter().any(|edge| !part.intersect_line(*edge).is_empty())
+}
+
+fn touches(path: &BezPath, area: Rect) -> bool {
+    path.segments().any(|part| cuts_through(part, area)) || path.winding(Point::new(area.x0, area.y0)) != 0
 }
 
 fn outline(doc: &Document, node: &Node) -> Option<BezPath> {

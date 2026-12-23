@@ -123,6 +123,10 @@ export function reduce(message: AgentMessage, event: ChatEvent): AgentMessage {
       return put({ type: "step", id: event.stepId, tool: event.tool, input: event.input, status: event.status });
     case "image":
       return put({ type: "image", id: `${event.imageId}-image`, file: event.path });
+    case "placed": {
+      const image = message.parts.find((part) => part.id === `${event.imageId}-image`);
+      return image?.type === "image" ? put({ ...image, placed: true }) : message;
+    }
     case "edit":
       return put({ type: "edit", id: `edit-${event.edit.documentKey}`, edit: event.edit });
     case "offer":

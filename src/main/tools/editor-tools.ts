@@ -1,7 +1,7 @@
-import type { Area, EditorDocument } from "@shared/editor";
+import type { Area, EditorDocument, ImagePlace, LayerId } from "@shared/editor";
 import type { EditorBridge } from "../editor/bridge";
 import { searchCommands, whyRefused } from "./commands";
-import type { EditTurn } from "./edit-turn";
+import { type EditTurn, layerKey } from "./edit-turn";
 import type { Tool, ToolContent } from "./server";
 
 const MAX_RESULT_CHARS = 16_000;
@@ -76,10 +76,19 @@ export function editorTools(bridge: EditorBridge, current: EditTurn | undefined)
     {
       name: "editor_look",
       description:
-        "See the design as a picture. Give a layer to see that layer, or an area to look closer. Without either you see the whole page. Look once after your changes to check them.",
-      inputSchema: { type: "object", properties: { area: AREA_SCHEMA, layer: LAYER_ID } },
-      run: ({ area, layer }) =>
+        "See the design as a picture. Give a layer to see that layer, or an area to look closer. Without either you see the whole page. Look once after your changes to check them. Set `original` to true with a layer to see the whole picture that an image layer holds, without its crop.",
+      inputSchema: { type: "object", properties: { area: AREA_SCHEMA, layer: LAYER_ID, original: { type: "boolean" } } },
+      run: ({ area, layer, original }) =>
         turn().look(async (expected) => {
+          if (layer !== undefined && area !== undefined) throw new Error("Give a `layer` or an `area`, not both.");
+          if (original && layer !== undefined) {
+            const { data, width, height } = await bridge.original(expected, layer as LayerId);
+            const png = await bridge.decode(Buffer.from(data, "base64"), true);
+            return [
+              { type: "image", data: Buffer.from(png).toString("base64"), mimeType: "image/png" },
+              ...text({ original: { width, height } }),
+            ];
+          }
           const picture = await bridge.image({
             area: readArea(area),
             layer: layer === undefined ? undefined : (layer as string | number),
@@ -87,6 +96,7 @@ export function editorTools(bridge: EditorBridge, current: EditTurn | undefined)
             maxScale: 2,
             expected,
           });
+          if (expected) turn().looked(expected, picture.area, layer as LayerId | undefined);
           const [x, y, width, height] = picture.area;
           return [
             { type: "image", data: Buffer.from(picture.png).toString("base64"), mimeType: "image/png" },
@@ -139,5 +149,57 @@ export function editorTools(bridge: EditorBridge, current: EditTurn | undefined)
         return text(await reply.change(refreshes, change));
       },
     },
+    {
+      name: "editor_place_image",
+      description: [
+        "Put a picture into the design. `image` is the name of an attached image, or `created-1` for the first picture you created in this reply, `created-2` for the second.",
+        "With `layer`, the picture replaces the one in that layer and keeps its crop. A layer without a picture gets one that fills it.",
+        "Without `layer`, it becomes a new layer. If the person marked an area, the new layer fills exactly that area. Otherwise it fills the `area` you give. If you place a picture there again, it takes the place of the first one.",
+        "If the picture shows more than the marked area, give `area` the place that the whole picture covers. The app then shows only the part inside the marked area.",
+      ].join("\n"),
+      inputSchema: {
+        type: "object",
+        properties: { image: { type: "string" }, layer: LAYER_ID, area: AREA_SCHEMA, name: { type: "string" } },
+        required: ["image"],
+      },
+      run: async ({ image, layer: given, area, name }) => {
+        const reply = turn();
+        const layer = given ?? undefined;
+        const place = async (expected: EditorDocument) => {
+          const covers = readArea(area);
+          const marked = reply.areaIn(expected);
+          const into = (): [string, ImagePlace] => {
+            if (layer !== undefined && covers) throw new Error("Give a `layer` or an `area`, not both.");
+            if (layer !== undefined && marked && !reply.isPlaced(layer as LayerId))
+              throw new Error(
+                "The person marked an area. Leave out `layer`, so that the picture covers the area and other layers stay as they are.",
+              );
+            if (layer !== undefined) return [layerKey(layer as LayerId), { layer: layer as LayerId }];
+            const target = marked ?? covers;
+            if (!target) throw new Error("Give a `layer` or an `area`. Without one, the person can add the picture from the chat.");
+            return [`area ${expected.page.id} ${target}`, { area: target, covers, name: name ? String(name) : undefined }];
+          };
+          const [spot, place] = into();
+          const replaces = reply.checkPlacement(spot);
+          const bytes = await reply.image(String(image));
+          const placed = await bridge.placeImage(expected, bytes, { ...place, replaces }, reply.turnId);
+          if (placed.error === undefined && placed.result && placed.document)
+            reply.placed(String(image), expected.revision, placed.document, spot, placed.result);
+          return placed;
+        };
+        return text(await reply.change(refreshes, place));
+      },
+    },
   ];
 }
+
+export const codexOffer = (turn: EditTurn | undefined): Tool => ({
+  name: "offer_codex",
+  description:
+    "You cannot create or repaint pictures, but Codex can. When a request needs a new photo or illustration, new content in a photo, or a repainted area, call this with the full request in the person's words. The person then gets a button that sends it to Codex. Do not call it for shapes, text and other things that editor commands can make.",
+  inputSchema: { type: "object", properties: { request: { type: "string" } }, required: ["request"] },
+  run: async ({ request }) => {
+    if (turn) turn.codexRequest = String(request);
+    return [{ type: "text", text: "The button is shown. Tell the person in one sentence that Codex can create this." }];
+  },
+});

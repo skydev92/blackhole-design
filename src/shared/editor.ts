@@ -79,6 +79,16 @@ export type ImageRequest = {
   maxScale?: number;
 };
 
+export type ImagePlace = {
+  name?: string | undefined;
+  layer?: LayerId | undefined;
+  area?: Area | undefined;
+  covers?: Area | undefined;
+  replaces?: { layer: LayerId; revision: number; base: number } | undefined;
+};
+
+export type PlacedImage = { layers: LayerId[]; within: LayerId[]; area: Area | null; hash: string };
+
 export type NamedLayers = { count: number; layers: { id: LayerId; name: string }[] };
 
 export type Comparison = {

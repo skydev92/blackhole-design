@@ -108,6 +108,7 @@ function CodexOffer({ request, messageId }: { request: string; messageId: string
   if (!latest) return null;
   return (
     <div className="flex flex-col gap-1.5">
+      <p className="whitespace-pre-wrap border-line-strong border-l-2 pl-3 text-secondary">{request}</p>
       <button
         type="button"
         disabled={!ready || working}
@@ -117,7 +118,7 @@ function CodexOffer({ request, messageId }: { request: string; messageId: string
         <span className="size-2 rounded-full bg-codex" />
         {ready ? "Create it with Codex" : "Codex is not ready"}
       </button>
-      <p className="text-tertiary text-xs">Codex also gets this chat and its attachments.</p>
+      <p className="text-tertiary text-xs">Codex gets the request above, this chat and its attachments.</p>
     </div>
   );
 }
@@ -129,7 +130,6 @@ const AgentReply = memo(function AgentReply({ message, conversationId }: { messa
     .map((part) => part.text)
     .join("\n\n");
   const last = parts.at(-1);
-  const edited = parts.some(({ type }) => type === "edit");
   const waiting = status.kind === "running" && last?.type !== "text" && !(last?.type === "step" && last.status === "running");
   return (
     <article aria-label={AGENT_NAMES[message.agent]} aria-busy={status.kind === "running"} className="group flex flex-col gap-2.5">
@@ -148,8 +148,19 @@ const AgentReply = memo(function AgentReply({ message, conversationId }: { messa
             </div>
           );
         if (part.type === "edit") return <EditCard key={part.id} edit={part.edit} messageId={message.id} />;
-        if (part.type === "image")
-          return <ImageResult key={part.id} conversationId={conversationId} file={part.file} messageId={edited ? undefined : message.id} />;
+        if (part.type === "image") {
+          const unplaced = status.kind !== "running" && !part.placed;
+          return (
+            <ImageResult
+              key={part.id}
+              conversationId={conversationId}
+              file={part.file}
+              messageId={message.id}
+              unplaced={unplaced}
+              canRepeat={!parts.some(({ type }) => type === "edit")}
+            />
+          );
+        }
         return <CodexOffer key={part.id} request={part.request} messageId={message.id} />;
       })}
       {waiting && (

@@ -8,9 +8,9 @@ import { type BrowserWindow, dialog, ipcMain } from "electron";
 import { Agents } from "../agents";
 import type { EditorBridge } from "../editor/bridge";
 import { EditTurn } from "../tools/edit-turn";
-import { editorTools } from "../tools/editor-tools";
+import { codexOffer, editorTools } from "../tools/editor-tools";
 import { startToolServer } from "../tools/server";
-import { attach, composeInput } from "./attachments";
+import { attach, attachedImages, composeInput } from "./attachments";
 import { captureContext, settle } from "./context";
 import {
   conversationFile,
@@ -28,7 +28,11 @@ export function serveChat(window: BrowserWindow, bridge: EditorBridge, publish: 
   let current: EditTurn | undefined;
   let capture: AbortController | undefined;
   let captured = new Map<string, EditorDocument>();
-  const agents = new Agents(startToolServer((path) => editorTools(bridge, current?.toolPath === path ? current : undefined)));
+  const tools = (path: string) => {
+    const turn = current?.toolPath === path ? current : undefined;
+    return path.startsWith("/claude/") ? [...editorTools(bridge, turn), codexOffer(turn)] : editorTools(bridge, turn);
+  };
+  const agents = new Agents(startToolServer(tools));
   serveConversationFiles();
   const swept = sweepFiles();
 
@@ -40,6 +44,7 @@ export function serveChat(window: BrowserWindow, bridge: EditorBridge, publish: 
 
   const reply = async (turn: ChatTurn, edits: EditTurn) => {
     let queue = Promise.resolve();
+    const created = new Map<string, string>();
     const send = (event: ChatEvent) => publish(turn.turnId, event);
     const deliver = async (event: AgentEvent) => {
       if (event.type === "image") {
@@ -50,7 +55,14 @@ export function serveChat(window: BrowserWindow, bridge: EditorBridge, publish: 
           return send({ type: "lost", imageId: event.imageId, text });
         }
       }
-      if (event.type === "end") for (const edit of await edits.finish()) send({ type: "edit", edit });
+      if (event.type === "end") {
+        for (const edit of await edits.finish()) send({ type: "edit", edit });
+        for (const name of await edits.placedImages()) {
+          const imageId = created.get(name);
+          if (imageId) send({ type: "placed", imageId });
+        }
+        if (edits.codexRequest) send({ type: "offer", request: edits.codexRequest });
+      }
       send(event);
     };
     const { turnId, agent, sessionId, model } = turn;
@@ -58,6 +70,11 @@ export function serveChat(window: BrowserWindow, bridge: EditorBridge, publish: 
       edits.toolPath = path;
     };
     await agents.run({ turnId, agent, sessionId, model, input: composeInput(turn), bindTools }, (event) => {
+      if (event.type === "image") {
+        const name = `created-${created.size + 1}`;
+        created.set(name, event.imageId);
+        edits.addImage(name, event.path);
+      }
       queue = queue.then(() => deliver(event));
     });
     await queue;
@@ -67,7 +84,7 @@ export function serveChat(window: BrowserWindow, bridge: EditorBridge, publish: 
     if (current)
       return publish(turn.turnId, { type: "end", outcome: "failed", reason: "other", message: "Another chat is still working." });
     const seen = captured.get(turn.context?.summary ?? "") ?? documentInFront(bridge.state);
-    current = new EditTurn(turn.turnId, bridge, seen, !turn.context, async (png) => {
+    current = new EditTurn(turn.turnId, bridge, attachedImages(turn), turn.context, seen, !turn.context, async (png) => {
       const file = `${randomUUID()}.png`;
       await saveFile(turn.conversationId, file, png);
       return file;
@@ -98,8 +115,15 @@ export function serveChat(window: BrowserWindow, bridge: EditorBridge, publish: 
   });
   ipcMain.handle("chat:show-context", async (_event, context: MessageContext) => void (await settle(bridge, context)));
   ipcMain.on("chat:cancel-capture", () => capture?.abort());
-  ipcMain.handle("chat:open-image", async (_event, id: string, file: string) => {
-    await bridge.open("Created image.png", await readFile(conversationFile(id, file)));
+  ipcMain.handle("chat:add-image", async (_event, id: string, file: string) => {
+    const document = documentInFront(bridge.state);
+    const bytes = await readFile(conversationFile(id, file));
+    if (!document) return bridge.open("Created image.png", bytes);
+    const finished = await bridge.finishEdit(document.key);
+    if (finished.error !== undefined) throw new Error(finished.error);
+    if (finished.document?.page.id !== document.page.id) throw new Error("The design moved to another page just then. Try again.");
+    const { error } = await bridge.placeImage(finished.document ?? null, bytes, { name: "Created image" });
+    if (error !== undefined) throw new Error(error);
   });
   ipcMain.handle("chat:save-image", async (_event, id: string, file: string) => {
     const { filePath } = await dialog.showSaveDialog(window, { defaultPath: `Created image${extname(file)}` });

@@ -52,7 +52,7 @@ export type AgentEdit = {
 export type AgentPart =
   | { type: "text"; id: string; text: string; lost?: boolean }
   | { type: "step"; id: string; tool: string; input: unknown; status: "running" | "done" | "failed" }
-  | { type: "image"; id: string; file: string }
+  | { type: "image"; id: string; file: string; placed?: boolean }
   | { type: "edit"; id: string; edit: AgentEdit }
   | { type: "offer"; id: string; request: string };
 
@@ -91,7 +91,11 @@ export type ChatTurn = {
 };
 
 export type ChatEvent =
-  AgentEvent | { type: "edit"; edit: AgentEdit } | { type: "lost"; imageId: string; text: string } | { type: "offer"; request: string };
+  | AgentEvent
+  | { type: "edit"; edit: AgentEdit }
+  | { type: "lost"; imageId: string; text: string }
+  | { type: "offer"; request: string }
+  | { type: "placed"; imageId: string };
 
 export type ChatApi = {
   list(): Promise<ConversationSummary[]>;
@@ -105,7 +109,7 @@ export type ChatApi = {
   showContext(context: MessageContext): Promise<void>;
   send(turn: ChatTurn): void;
   saveImage(conversationId: string, file: string): Promise<void>;
-  openImage(conversationId: string, file: string): Promise<void>;
+  addImage(conversationId: string, file: string): Promise<void>;
   onAsk(listener: () => void): () => void;
   onFocus(listener: () => void): () => void;
   stop(turnId: string): void;

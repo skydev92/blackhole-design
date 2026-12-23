@@ -8,9 +8,11 @@ import type {
   EditorImage,
   EditorReply,
   EditorState,
+  ImagePlace,
   ImageRequest,
   LayerId,
   LayerRef,
+  PlacedImage,
 } from "@shared/editor";
 import { type IpcMainEvent, ipcMain, type WebContents } from "electron";
 
@@ -97,6 +99,14 @@ export class EditorBridge extends EventEmitter<{ state: [EditorState] }> {
     return this.call<{ count: number; layers: LayerRef[] }>("layersIn", { area, ...at(expected) });
   }
 
+  placeImage(expected: EditorDocument | null, bytes: Uint8Array, into: ImagePlace, turn?: string) {
+    return this.send("placeImage", { ...into, turn, expected: expected?.position ?? null }, bytes) as Promise<EditorReply<PlacedImage>>;
+  }
+
+  original(expected: EditorDocument | null, layer: LayerId) {
+    return this.call<{ data: string; width: number; height: number }>("original", { layer, ...at(expected) });
+  }
+
   image({ expected, ...request }: ImageRequest & { expected?: EditorDocument | null } = {}) {
     return this.call<EditorImage>("image", { ...request, ...at(expected) });
   }
@@ -113,8 +123,12 @@ export class EditorBridge extends EventEmitter<{ state: [EditorState] }> {
     return this.call<EditorCommand[]>("commands", at(expected));
   }
 
-  decode(bytes: Uint8Array) {
-    return this.call<Uint8Array>("decode", {}, bytes);
+  upright(bytes: Uint8Array) {
+    return this.call<Uint8Array>("upright", {}, bytes);
+  }
+
+  decode(bytes: Uint8Array, asStored = false) {
+    return this.call<Uint8Array>("decode", { asStored }, bytes);
   }
 
   open(name: string, bytes: Uint8Array) {

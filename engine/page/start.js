@@ -1,4 +1,5 @@
 import { followArea, setArea } from "./area.js";
+import { asStored, upright } from "./upright.js";
 
 document.documentElement.dataset.started = "";
 
@@ -28,7 +29,8 @@ async function decode(bytes) {
 }
 
 async function call(method, params, bytes) {
-  if (method === "decode") return { result: await decode(bytes) };
+  if (method === "decode") return { result: await decode(params.asStored ? asStored(bytes) : bytes) };
+  if (method === "upright") return { result: await upright(bytes) };
   if (method === "setArea") return { result: setArea(params) ?? null };
   const { result, error, state } = await window.editorCall(method, JSON.stringify(params), bytes ?? new Uint8Array());
   const { document: open, home } = JSON.parse(state);

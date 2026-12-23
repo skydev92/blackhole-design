@@ -1,17 +1,46 @@
-import type { AgentEdit } from "@shared/chat";
-import { type Area, DOCUMENT_CHANGED, documentInFront, type EditorDocument, type EditorReply, STOPPED } from "@shared/editor";
+import { readFile } from "node:fs/promises";
+import type { AgentEdit, MessageContext } from "@shared/chat";
+import {
+  type Area,
+  DOCUMENT_CHANGED,
+  documentInFront,
+  type EditorDocument,
+  type EditorReply,
+  type LayerId,
+  type PlacedImage,
+  STOPPED,
+} from "@shared/editor";
 import type { EditorBridge } from "../editor/bridge";
 
 const ENDED = "This reply has ended.";
 const LEFT_OUT = "The person left the design out of this message. If you need it, ask them to add it again above the message box.";
 const MAX_CALLS = 15;
 const ENOUGH = `You have used all ${MAX_CALLS} editor steps for this reply. Stop now, and tell the person what is done and what is left.`;
+const LOOKED = "You have already looked at this picture and nothing changed since. Correct it once if it is wrong, or finish your reply.";
 const PICTURE_SIDE = 1024;
 const MARGIN = 24;
 
 type Changes = Pick<AgentEdit, "documentKey" | "documentName" | "before" | "after" | "mixed">;
 
+type Placement = {
+  image: string;
+  layer: LayerId | undefined;
+  within: Set<string>;
+  document: string;
+  revision: number;
+  base: number;
+  hash: string;
+  area: Area | null;
+  corrected: boolean;
+  lookedAt: number | undefined;
+};
+
 const withMargin = ([x, y, width, height]: Area): Area => [x - MARGIN, y - MARGIN, width + 2 * MARGIN, height + 2 * MARGIN];
+
+const holds = ([x, y, width, height]: Area, [left, top, across, down]: Area) =>
+  left >= x - 1 && top >= y - 1 && left + across <= x + width + 1 && top + down <= y + height + 1;
+
+export const layerKey = (layer: LayerId) => `layer ${/0*(\d+)$/.exec(String(layer).trim().slice(-20))?.[1] ?? layer}`;
 
 const changedSince = (document: EditorDocument | null | undefined) =>
   new Error(
@@ -20,17 +49,21 @@ const changedSince = (document: EditorDocument | null | undefined) =>
 
 export class EditTurn {
   private readonly changes = new Map<string, Changes>();
+  private readonly placements = new Map<string, Placement>();
   private outdated = false;
   private closed = false;
   private calls = 0;
   refreshes = 0;
   private queue: Promise<unknown> = Promise.resolve();
   toolPath: string | undefined;
+  codexRequest: string | undefined;
   private subject: EditorDocument | null;
 
   constructor(
     readonly turnId: string,
     private readonly bridge: EditorBridge,
+    private readonly images: Map<string, string>,
+    private readonly about: MessageContext | null | undefined,
     private seen: EditorDocument | null,
     private readonly leftOut: boolean,
     private readonly savePicture: (png: Uint8Array) => Promise<string>,
@@ -67,6 +100,82 @@ export class EditTurn {
         throw this.changed();
       });
     });
+  }
+
+  looked({ page, revision }: EditorDocument, seen: Area, layer?: LayerId) {
+    const inView = [...new Set(this.placements.values())].filter((placement) =>
+      layer === undefined
+        ? placement.within.has(layerKey(page.id)) && placement.area && holds(seen, placement.area)
+        : placement.within.has(layerKey(layer)),
+    );
+    if (inView.length && inView.every(({ lookedAt }) => lookedAt === revision)) throw new Error(LOOKED);
+    for (const placement of inView) placement.lookedAt = revision;
+  }
+
+  isPlaced = (layer: LayerId) => this.placements.has(layerKey(layer));
+
+  checkPlacement(target: string) {
+    const placement = this.placements.get(target);
+    if (placement?.corrected)
+      throw new Error("You have already corrected this picture once. Stop now, and tell the person what is done and what is left.");
+    if (placement && placement.lookedAt === undefined)
+      throw new Error("A picture is already there. Check it with editor_look, by its area or by its own layer, before you correct it.");
+    return placement?.layer === undefined ? undefined : { layer: placement.layer, revision: placement.revision, base: placement.base };
+  }
+
+  placed(image: string, base: number, { key, revision }: EditorDocument, target: string, { layers, within, area, hash }: PlacedImage) {
+    const same = [...this.placements].filter(([, placement]) => layers.some((layer) => layer === placement.layer)).map(([known]) => known);
+    const targets = new Set([target, ...layers.map(layerKey), ...same]);
+    const corrected = [...targets].some((known) => this.placements.has(known));
+    const seenIn = new Set([...layers, ...within].map(layerKey));
+    const placement = {
+      image,
+      layer: layers[0],
+      within: seenIn,
+      document: key,
+      revision,
+      base,
+      hash,
+      area,
+      corrected,
+      lookedAt: undefined,
+    };
+    for (const known of targets) this.placements.set(known, placement);
+  }
+
+  placedImages() {
+    return this.enqueue(async () => {
+      const images = new Set<string>();
+      for (const { image, layer, hash, document: key } of new Set(this.placements.values())) {
+        const { result, document } = await this.bridge
+          .inspect({ id: layer, depth: 0 })
+          .catch(() => ({ result: undefined, document: null }));
+        if (document?.key !== key || JSON.stringify(result ?? null).includes(hash)) images.add(image);
+      }
+      return images;
+    });
+  }
+
+  addImage(name: string, path: string) {
+    this.images.set(name, path);
+  }
+
+  async image(name: string) {
+    const path = this.images.get(name);
+    if (!path) {
+      const names = [...this.images.keys()].map((known) => JSON.stringify(known)).join(", ") || "none";
+      throw new Error(`There is no picture called ${JSON.stringify(name)}. Available pictures: ${names}.`);
+    }
+    const bytes = await this.bridge.upright(await readFile(path));
+    if (this.closed) throw new Error(ENDED);
+    return bytes;
+  }
+
+  areaIn(document: EditorDocument) {
+    const { area, documentKey, page } = this.about ?? {};
+    if (!area) return undefined;
+    if (document.key === documentKey && document.page.id === page) return area;
+    throw new Error("The marked area is on another page. Ask the person to go back to it, or to mark an area here.");
   }
 
   change<T>(refreshes: number, work: (expected: EditorDocument) => Promise<EditorReply<T>>) {
