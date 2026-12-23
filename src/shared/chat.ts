@@ -21,6 +21,7 @@ export type MessageContext = {
   documentName: string;
   page: LayerId;
   layers: LayerId[];
+  guids: string[];
 };
 
 export type ContextRequest = MessageContext | (Pick<MessageContext, "documentKey" | "documentName"> & { position: unknown });

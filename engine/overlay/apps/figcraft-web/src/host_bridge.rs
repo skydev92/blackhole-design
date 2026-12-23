@@ -14,7 +14,10 @@ use wasm_bindgen::{JsCast as _, JsValue, closure::Closure};
 const MAX_IMAGE_SIDE: f64 = 4096.0;
 const MAX_IMAGE_SCALE: f64 = 4.0;
 const MAX_LISTED: usize = 100;
+const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
 const CHANGED: &str = "the document changed";
+const BUSY: &str = "the person is in the middle of an edit in the editor";
+const PREVIEWING: &str = "the editor shows a preview, not the design itself; close it first";
 
 struct Call {
     method: String,
@@ -90,7 +93,7 @@ pub fn install(ctx: egui::Context) {
 }
 
 pub fn drain(app: &mut FigApp, ctx: &egui::Context) {
-    while CALLS.with_borrow(|calls| calls.front().is_some_and(|call| !(edits(&call.method) && dragging(app, ctx)))) {
+    while CALLS.with_borrow(|calls| calls.front().is_some_and(|call| !(edits(&call.method) && ctx.input(|input| input.pointer.any_down())))) {
         let Some(call) = CALLS.with_borrow_mut(VecDeque::pop_front) else { return };
         let result = serde_json::from_str(&call.params).map_err(|e| e.to_string()).and_then(|params| answer(app, ctx, &call.method, params, &call.bytes));
         let reply = js_sys::Object::new();
@@ -129,8 +132,33 @@ fn edits(method: &str) -> bool {
     matches!(method, "run" | "goTo")
 }
 
-fn dragging(app: &FigApp, ctx: &egui::Context) -> bool {
-    ctx.input(|input| input.pointer.any_down()) || app.session.ds().is_ok_and(|ds| ds.interaction.as_ref().is_some_and(|i| i.control_click.is_none()))
+fn busy(app: &FigApp) -> bool {
+    app.session.tool.pen.is_some() || app.session.ds().is_ok_and(|ds| ds.interaction.as_ref().is_some_and(|i| i.control_click.is_none()))
+}
+
+fn finish_edit(app: &mut FigApp, params: &Value) -> Result<(), String> {
+    let ds = app.session.ds().map_err(|e| e.to_string())?;
+    if json!(key(ds)) != params["document"] {
+        return Err(CHANGED.to_owned());
+    }
+    let typing = ds.text_edit.is_some();
+    if app.session.tool.pen.is_some() {
+        app.session.pen_finish().map_err(|e| e.to_string())?;
+    }
+    app.session.execute("text.endPreview", &json!({})).map_err(|e| e.to_string())?;
+    if typing {
+        app.session.execute("text.edit.end", &json!({})).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn exact(value: Value) -> Value {
+    match value {
+        Value::Number(number) if number.as_u64().is_some_and(|number| number > MAX_SAFE_INTEGER) => number.to_string().into(),
+        Value::Array(items) => items.into_iter().map(exact).collect(),
+        Value::Object(fields) => fields.into_iter().map(|(key, value)| (key, exact(value))).collect::<serde_json::Map<_, _>>().into(),
+        other => other,
+    }
 }
 
 fn answer(app: &mut FigApp, ctx: &egui::Context, method: &str, mut params: Value, bytes: &[u8]) -> Result<JsValue, String> {
@@ -139,11 +167,23 @@ fn answer(app: &mut FigApp, ctx: &egui::Context, method: &str, mut params: Value
     {
         return Err(CHANGED.to_owned());
     }
-    let text = |value: Value| value.to_string().into();
+    let theme = matches!(params["command"].as_str(), Some("view.themeLight" | "view.themeDark"));
+    if edits(method) && !theme && busy(app) {
+        return Err(BUSY.to_owned());
+    }
+    let ds = app.session.ds().ok();
+    let version = ds.is_some_and(|ds| ds.preview.is_some()) && params["command"] != "version.exitPreview";
+    let text_preview = ds.is_some_and(|ds| ds.text_preview.is_some());
+    let shown = version && method == "image";
+    if !theme && (shown || (version || text_preview) && matches!(method, "run" | "inspect" | "goTo")) {
+        return Err(PREVIEWING.to_owned());
+    }
+    let text = |value: Value| exact(value).to_string().into();
     match method {
+        "finishEdit" => finish_edit(app, &params).map(|()| JsValue::NULL),
         "run" => {
-            if app.session.ds().is_ok_and(|ds| ds.preview.is_some()) {
-                return Err("an older version is shown in the editor; close it first".to_owned());
+            if !params["params"].is_object() {
+                return Err("`params` must be an object".to_owned());
             }
             if !bytes.is_empty() {
                 params["params"]["data"] = base64::engine::general_purpose::STANDARD.encode(bytes).into();
@@ -162,6 +202,7 @@ fn answer(app: &mut FigApp, ctx: &egui::Context, method: &str, mut params: Value
 }
 
 fn go_to(app: &mut FigApp, params: &Value) -> Result<(), String> {
+    app.session.settle_click().map_err(|e| e.to_string())?;
     let ds = app.session.ds().map_err(|e| e.to_string())?;
     if json!(key(ds)) != params["document"] || json!(content(ds)) != params["from"] {
         return Err(CHANGED.to_owned());
@@ -169,9 +210,9 @@ fn go_to(app: &mut FigApp, params: &Value) -> Result<(), String> {
     let to = params["to"].as_u64().ok_or("`to` must be a number")?;
     let steps_to = |stack: &[figcraft_engine::HistoryEntry]| {
         let at = CONTENTS.with_borrow(|contents| stack.iter().rposition(|step| contents.find(&step.doc) == Some(to)))?;
-        Some((stack.len() - at, stack[at].doc.clone()))
+        Some(stack.len() - at)
     };
-    let (command, (steps, target)) = match (steps_to(&ds.history.undo), steps_to(&ds.history.redo)) {
+    let (command, steps) = match (steps_to(&ds.history.undo), steps_to(&ds.history.redo)) {
         (Some(back), _) => ("edit.undo", back),
         (None, Some(forward)) => ("edit.redo", forward),
         (None, None) => return Err("the editor no longer keeps that step".to_owned()),
@@ -179,23 +220,15 @@ fn go_to(app: &mut FigApp, params: &Value) -> Result<(), String> {
     for _ in 0..steps {
         app.session.execute(command, &json!({"scope": "file"})).map_err(|e| e.to_string())?;
     }
-    let ds = app.session.ds().map_err(|e| e.to_string())?;
-    if content(ds) == to {
-        return Ok(());
+    match app.session.ds() {
+        Ok(ds) if content(ds) == to => Ok(()),
+        _ => Err("the design did not go back to that step completely".to_owned()),
     }
-    if *ds.doc != *target {
-        return Err("the design did not go back to that step completely".to_owned());
-    }
-    CONTENTS.with_borrow_mut(|contents| {
-        contents.note(&ds.doc, to);
-        contents.current.remove(&ds.uid);
-    });
-    Ok(())
 }
 
 fn image(app: &FigApp, params: &Value) -> Result<JsValue, String> {
     let ds = app.session.ds().map_err(|e| e.to_string())?;
-    let doc = ds.doc.in_srgb();
+    let doc = ds.document_itself().in_srgb();
     let layer = (!params["layer"].is_null()).then(|| id_of(&params["layer"]).ok_or("`layer` must be a layer id")).transpose()?;
     let page = match layer {
         Some(id) => doc.page_of(id).ok_or("that layer does not exist")?,
@@ -209,7 +242,7 @@ fn image(app: &FigApp, params: &Value) -> Result<JsValue, String> {
         None => {
             let bounds = match layer {
                 Some(id) => figcraft_render::export_bounds(&doc, id),
-                None => doc.page_content_bounds(page),
+                None => painted_bounds(&doc, page),
             };
             area_of(bounds.ok_or("there is nothing to show")?)
         }
@@ -238,6 +271,11 @@ fn image(app: &FigApp, params: &Value) -> Result<JsValue, String> {
     Ok(reply.into())
 }
 
+fn painted_bounds(doc: &Document, page: NodeId) -> Option<Rect> {
+    let shown = doc.node(page)?.children.iter().filter(|id| doc.node(**id).is_some_and(|node| node.visible));
+    shown.filter_map(|id| doc.world_render_bounds(*id)).reduce(|all, bounds| all.union(bounds))
+}
+
 fn key(ds: &DocState) -> String {
     RUN.with(|run| format!("{run}-{}", ds.uid))
 }
@@ -247,12 +285,12 @@ fn content(ds: &DocState) -> u64 {
 }
 
 fn position(ds: &DocState) -> Value {
-    json!([key(ds), content(ds), ds.page, ds.selection])
+    exact(json!([key(ds), content(ds), ds.page, ds.selection]))
 }
 
 fn layer(doc: &Document, id: NodeId) -> Option<Value> {
     let node = doc.node(id)?;
-    Some(json!({"id": id, "name": node.name, "kind": node.kind.type_name(), "bounds": doc.world_bounds(id).map(area_of)}))
+    Some(json!({"id": id, "guid": node.guid, "name": node.name, "kind": node.kind.type_name(), "bounds": doc.world_bounds(id).map(area_of)}))
 }
 
 fn area_of(bounds: Rect) -> [f64; 4] {
@@ -262,15 +300,15 @@ fn area_of(bounds: Rect) -> [f64; 4] {
 fn state(app: &FigApp, ctx: &egui::Context) -> Value {
     let docs = &app.session.docs;
     CONTENTS.with_borrow_mut(|contents| contents.current.retain(|uid, _| docs.iter().any(|ds| ds.uid == *uid)));
-    let unsaved = docs.iter().filter(|ds| ds.is_dirty()).map(|ds| ds.doc.name.as_str()).collect::<Vec<_>>();
+    let unsaved = docs.iter().filter(|ds| ds.is_dirty()).map(|ds| ds.document_itself().name.as_str()).collect::<Vec<_>>();
     let Ok(ds) = app.session.ds() else {
         return json!({"document": null, "unsaved": unsaved, "covered": true});
     };
-    let doc = &ds.doc;
+    let doc = ds.document_itself();
     let points = f64::from(ctx.zoom_factor());
     let canvas = app.canvas.rect;
     let canvas = [canvas.min.x, canvas.min.y, canvas.max.x, canvas.max.y].map(|side| f64::from(side) * points);
-    json!({
+    exact(json!({
         "covered": app.canvas_covered(),
         "unsaved": unsaved,
         "view": {
@@ -293,5 +331,5 @@ fn state(app: &FigApp, ctx: &egui::Context) -> Value {
             "selectedIds": ds.selection,
             "selectedArea": doc.bounds_of(&ds.selection).map(area_of),
         }
-    })
+    }))
 }

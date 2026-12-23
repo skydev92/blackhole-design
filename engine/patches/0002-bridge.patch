@@ -36,7 +36,7 @@ index bf1046e8..76e36726 100644
  mod host_publish;
  #[cfg(test)]
 diff --git a/apps/figcraft-web/src/web.rs b/apps/figcraft-web/src/web.rs
-index 18fdd8b5..ea41374c 100644
+index 4797d4df..779f803d 100644
 --- a/apps/figcraft-web/src/web.rs
 +++ b/apps/figcraft-web/src/web.rs
 @@ -82,6 +82,7 @@ pub fn start() {

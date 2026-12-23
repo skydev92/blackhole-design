@@ -4,7 +4,7 @@ export type Edges = [left: number, top: number, right: number, bottom: number];
 
 export type LayerId = number | string;
 
-export type LayerRef = { id: LayerId; name: string; kind: string; bounds: Area | null };
+export type LayerRef = { id: LayerId; guid: string; name: string; kind: string; bounds: Area | null };
 
 export type EditorDocument = {
   key: string;
