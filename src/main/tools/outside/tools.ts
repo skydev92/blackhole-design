@@ -57,7 +57,12 @@ const placeTool = (tool: Tool, grant: Grant | undefined, turn: EditTurn | undefi
   },
 });
 
-export const changes = (name: unknown) => !READING.includes(String(name));
+const changes = (name: string) => !READING.includes(name);
+
+export function kindOf(name: unknown) {
+  if (changes(String(name))) return "changes";
+  return name === "editor_find_commands" ? "neither" : "reads";
+}
 
 export function outsideTools(bridge: EditorBridge, grant?: Grant, turn?: EditTurn, call?: AbortSignal, thread?: unknown): Tool[] {
   const editor = editorTools(bridge, turn, (id) => isAllowed(id) && !READS_FILES.includes(id), call);

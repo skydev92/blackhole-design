@@ -5,13 +5,17 @@ import { AGENT_IDS, type AgentId } from "@shared/agent";
 import { app } from "electron";
 import { isInside, isNetworkPath, realPath } from "../../files/disk";
 
-type Access = { editsIn: string[] };
+type Access = { editsIn: string[]; stopped: string[] };
 
 export type ChatApps = Partial<Record<AgentId, Access>>;
 
 export const outsideDir = () => join(app.getPath("userData"), "outside");
 
 const file = () => join(outsideDir(), "chat-apps.json");
+
+const MOST_STOPPED = 50;
+
+const texts = (value: unknown) => (Array.isArray(value) ? value.filter((text): text is string => typeof text === "string") : []);
 
 let current: ChatApps | undefined;
 
@@ -25,11 +29,11 @@ export function writePrivate(path: string, value: object) {
 
 function load(): ChatApps {
   try {
-    const raw = JSON.parse(readFileSync(file(), "utf8")) as Record<string, { editsIn?: unknown } | undefined>;
-    const known = AGENT_IDS.filter((id) => raw[id]).map((id) => {
-      const folders = raw[id]?.editsIn;
-      return [id, { editsIn: Array.isArray(folders) ? folders.filter((folder) => typeof folder === "string") : [] }];
-    });
+    const raw = JSON.parse(readFileSync(file(), "utf8")) as Record<string, Partial<Record<keyof Access, unknown>> | undefined>;
+    const known = AGENT_IDS.filter((id) => raw[id]).map((id) => [
+      id,
+      { editsIn: texts(raw[id]?.editsIn), stopped: texts(raw[id]?.stopped) },
+    ]);
     return Object.fromEntries(known);
   } catch {
     return {};
@@ -50,6 +54,13 @@ export function rememberFolder(id: AgentId, folder: string) {
   const access = chatApps()[id];
   if (access && !access.editsIn.includes(folder))
     saveChatApps({ ...chatApps(), [id]: { ...access, editsIn: [folder, ...access.editsIn] } });
+}
+
+export function rememberStopped(id: AgentId, session: string, isStopped: boolean) {
+  const access = chatApps()[id];
+  if (!access || access.stopped.includes(session) === isStopped) return;
+  const others = access.stopped.filter((known) => known !== session);
+  saveChatApps({ ...chatApps(), [id]: { ...access, stopped: isStopped ? [session, ...others].slice(0, MOST_STOPPED) : others } });
 }
 
 export function workFolder(given: string) {

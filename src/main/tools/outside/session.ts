@@ -18,6 +18,7 @@ export const AGENT_NAMES: Record<AgentId, string> = { claude: "Claude Code", cod
 const WAITING =
   "The person has not answered yet. Tell them that Blackhole Design is asking for permission in its window, and call the tool again when they say that they answered.";
 const REFUSED = "The person did not allow this. Do not try again. Ask them what they want to do.";
+const UNREAD = "You have not read the open design in this chat yet. Call editor_context, then make your change.";
 const MOVED = "The design changed while the app waited for the person. Call editor_context, then continue from there.";
 const STOPPED = "The person stopped you in Blackhole Design. Do not try again. Tell them what is done and what is left.";
 
@@ -82,6 +83,7 @@ export class OutsideSession implements Worker {
   private seen: EditorDocument | null | undefined;
   private state: "idle" | "working" | "stopped" = "idle";
   private hidden = false;
+  private hasRead = false;
   private running = 0;
   private readings = 0;
   private changes = 0;
@@ -89,6 +91,7 @@ export class OutsideSession implements Worker {
   private quiet: NodeJS.Timeout | undefined;
 
   constructor(
+    readonly chat: string,
     readonly grant: Grant,
     private readonly around: Surroundings,
   ) {
@@ -113,7 +116,9 @@ export class OutsideSession implements Worker {
     if (!this.grant.isGiven) await this.request("", signal);
   }
 
-  async use<T>(changes: boolean, signal: AbortSignal, run: (turn: EditTurn) => Promise<T>) {
+  async use<T>(kind: "reads" | "changes" | "neither", signal: AbortSignal, run: (turn: EditTurn) => Promise<T>) {
+    const changes = kind === "changes";
+    if (changes && !this.hasRead && this.state !== "stopped") throw new Error(UNREAD);
     const { place } = this;
     await this.allow(signal);
     for (let design = this.unallowed(); design; design = this.unallowed()) await this.request(design.key, signal);
@@ -124,6 +129,7 @@ export class OutsideSession implements Worker {
     try {
       const result = await run(this.editing());
       if (this.open.signal.aborted) throw new Error(STOPPED);
+      if (kind === "reads") this.hasRead = true;
       return result;
     } finally {
       this.running -= 1;
@@ -132,6 +138,7 @@ export class OutsideSession implements Worker {
   }
 
   saw() {
+    this.hasRead = true;
     const front = documentInFront(this.around.bridge.state);
     const reported = front && this.grant.covers(front) ? front : null;
     if (this.turn) this.turn.saw(reported);
@@ -228,10 +235,9 @@ export class OutsideSession implements Worker {
         }
       : {
           message: `${this.name} wants to use Blackhole Design.`,
-          detail:
-            design && !design.blank
-              ? `It can then read and change the open design “${design.name}”${files}.`
-              : `No design is open now. It can then read and change designs that you allow${files}.`,
+          detail: design
+            ? `It can then read and change the open design “${design.name}”${files}.`
+            : `No design is open now. It can then read and change designs that you allow${files}.`,
         };
     const { signal } = this.open;
     if (await this.around.questions.ask(`${this.grant.id} ${subject || design?.key}`, { agent, ...question }, signal))

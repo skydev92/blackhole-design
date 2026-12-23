@@ -9,11 +9,11 @@ import { app, type BrowserWindow, ipcMain } from "electron";
 import type { EditorBridge } from "../../editor/bridge";
 import type { Desk } from "../desk";
 import { callTool, carries, listen, newToken, readJson, reply } from "../server";
-import { chatApps, outsideDir, saveChatApps, workFolder, writePrivate } from "./access";
+import { chatApps, outsideDir, rememberStopped, saveChatApps, workFolder, writePrivate } from "./access";
 import { install } from "./install";
 import { Questions } from "./questions";
 import { Grant, OutsideSession } from "./session";
-import { changes, INSTRUCTIONS, outsideTools } from "./tools";
+import { INSTRUCTIONS, kindOf, outsideTools } from "./tools";
 
 type Call = {
   session: string;
@@ -89,7 +89,8 @@ export function serveOutside(
     const folder = workFolder(given);
     const grant = (folder && grants.get(`${agent} ${folder}`)) || new Grant(agent, folder);
     if (folder) grants.set(`${agent} ${folder}`, grant);
-    const session = new OutsideSession(grant, around);
+    const session = new OutsideSession(id, grant, around);
+    if (chatApps()[agent]?.stopped.includes(id)) session.stop();
     sessions.set(key, session);
     return session;
   };
@@ -115,9 +116,7 @@ export function serveOutside(
         await session.allow(signal);
         return await callTool(outsideTools(bridge, grant), call).finally(() => session.saw());
       }
-      return await session.use(changes(call.name), signal, (turn) =>
-        callTool(outsideTools(bridge, grant, turn, signal, call.thread), call),
-      );
+      return await session.use(kindOf(call.name), signal, (turn) => callTool(outsideTools(bridge, grant, turn, signal, call.thread), call));
     } catch (error) {
       return failed((error as Error).message);
     }
@@ -134,6 +133,7 @@ export function serveOutside(
       if (tokens.get(agent) !== token) return reply(response, 401);
       if (call.end) {
         ended.add(`${agent} ${call.session}`);
+        rememberStopped(agent, call.session, false);
         leave(`${agent} ${call.session}`);
       }
       const result = call.end ? {} : await run(agent, call, closed.signal);
@@ -175,15 +175,26 @@ export function serveOutside(
   };
   const sessionWith = (id: string) => [...sessions.values()].find((session) => session.id === id);
   ipcMain.handle("outside:list", () => AGENT_IDS.filter((id) => chatApps()[id]));
-  ipcMain.handle("outside:add", (_event, id: AgentId) => change({ ...chatApps(), [id]: chatApps()[id] ?? { editsIn: [] } }));
+  ipcMain.handle("outside:add", (_event, id: AgentId) => change({ ...chatApps(), [id]: chatApps()[id] ?? { editsIn: [], stopped: [] } }));
   ipcMain.handle("outside:remove", (_event, id: AgentId) => {
     const { [id]: _removed, ...others } = chatApps();
     return change(others);
   });
   ipcMain.handle("outside:get-state", state);
   ipcMain.on("outside:answer", (_event, id: string, allowed: boolean) => questions.answer(id, allowed === true));
-  ipcMain.on("outside:stop", (_event, id: string) => sessionWith(id)?.stop());
-  ipcMain.on("outside:resume", (_event, id: string) => sessionWith(id)?.resume());
+  const remember = (session: OutsideSession, isStopped: boolean) => rememberStopped(session.grant.agent, session.chat, isStopped);
+  ipcMain.on("outside:stop", (_event, id: string) => {
+    const session = sessionWith(id);
+    if (!session) return;
+    session.stop();
+    remember(session, true);
+  });
+  ipcMain.on("outside:resume", (_event, id: string) => {
+    const session = sessionWith(id);
+    if (!session) return;
+    session.resume();
+    remember(session, false);
+  });
   ipcMain.on("outside:dismiss", (_event, id: string) => {
     sessionWith(id)?.hide();
     results = results.filter((result) => result.id !== id);
