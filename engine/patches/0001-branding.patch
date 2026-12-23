@@ -449,7 +449,7 @@ index a503ea02..8c35de9c 100644
          label: tr(label).into(),
          keys: vec![tr(if platform == Platform::Mac { mac } else { other }).to_string()],
 diff --git a/crates/ui-egui/src/present/chrome.rs b/crates/ui-egui/src/present/chrome.rs
-index 10257f86..3d2b77af 100644
+index 10257f86..e3c6c537 100644
 --- a/crates/ui-egui/src/present/chrome.rs
 +++ b/crates/ui-egui/src/present/chrome.rs
 @@ -256,11 +256,12 @@ fn full(app: &mut FigApp, ui: &mut Ui, pres: &mut Presenter, host: Host) -> Opti
@@ -457,7 +457,7 @@ index 10257f86..3d2b77af 100644
      let close_key = !typing && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::W));
      // Cmd/Ctrl+\ hides and shows the bars, as it hides and shows the editor's UI.
 -    if !typing && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Backslash)) {
-+    let exact = |event: &egui::Event| matches!(event, egui::Event::Key { key: egui::Key::Backslash, pressed: true, modifiers, .. } if modifiers.matches_exact(egui::Modifiers::COMMAND));
++    let exact = |event: &egui::Event| matches!(event, egui::Event::Key { key: egui::Key::Backslash, pressed: true, modifiers, .. } if modifiers.matches_exact(egui::Modifiers::COMMAND) && modifiers.ctrl != modifiers.mac_cmd);
 +    if !typing && ctx.input(|i| i.events.iter().any(exact)) && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Backslash)) {
          action = Some(BarAction::HideUi);
      }
