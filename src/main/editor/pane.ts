@@ -49,10 +49,10 @@ export class EditorPane {
       if (!event.url.startsWith(`${EDITOR_ORIGIN}/`)) event.preventDefault();
     });
     webContents.on("render-process-gone", (_event, details) => {
-      if (view === this.view) this.setStatus({ kind: "stopped", reason: `The editor process ended (${details.reason}).` });
+      if (view === this.view) this.stopped(`The editor process ended (${details.reason}).`);
     });
     webContents.on("did-fail-load", (_event, _code, description, _url, isMainFrame) => {
-      if (isMainFrame && view === this.view) this.setStatus({ kind: "stopped", reason: `The editor could not load (${description}).` });
+      if (isMainFrame && view === this.view) this.stopped(`The editor could not load (${description}).`);
     });
     this.window.contentView.addChildView(view);
     this.setStatus({ kind: "loading" });
@@ -72,8 +72,11 @@ export class EditorPane {
     return contents === this.view?.webContents;
   }
 
-  private setStatus(next: EditorStatus) {
-    const status = next.kind === "stopped" ? { ...next, reason: `${next.reason} ${this.afterStop()}` } : next;
+  private stopped(reason: string) {
+    this.setStatus({ kind: "stopped", reason: `${reason} ${this.afterStop()}` });
+  }
+
+  private setStatus(status: EditorStatus) {
     this.status = status;
     if (status.kind === "ready" && this.view) this.bridge.attach(this.view.webContents);
     else this.bridge.detach("The editor stopped.");

@@ -264,7 +264,7 @@ index 492e4011..69c574f3 100644
  #[cfg(not(target_arch = "wasm32"))]
  pub(crate) mod generate_vector;
 diff --git a/crates/ui-egui/src/menus.rs b/crates/ui-egui/src/menus.rs
-index e98a698f..d1e60487 100644
+index e98a698f..2f9bcfac 100644
 --- a/crates/ui-egui/src/menus.rs
 +++ b/crates/ui-egui/src/menus.rs
 @@ -103,7 +103,7 @@ pub(crate) fn copy_file_id(app: &mut FigApp, uid: u64) {
@@ -276,7 +276,7 @@ index e98a698f..d1e60487 100644
          return;
      }
      match id {
-@@ -551,10 +551,25 @@ pub fn available(id: &str) -> bool {
+@@ -551,10 +551,26 @@ pub fn available(id: &str) -> bool {
          && !platform_hides(id)
  }
  
@@ -292,6 +292,7 @@ index e98a698f..d1e60487 100644
 +    "pref.followSpotlight",
 +    "library.publishToServer",
 +    "library.check",
++    "library.usage",
 +    "view.multiplayerCursors",
 +];
 +
@@ -304,7 +305,7 @@ index e98a698f..d1e60487 100644
  
  /// Whether this build runs plugins. The browser version has no plugin runtime (#2720): its main
 diff --git a/crates/ui-egui/src/panels/assets_panel.rs b/crates/ui-egui/src/panels/assets_panel.rs
-index f6c6b947..37c2991e 100644
+index f6c6b947..344bcefc 100644
 --- a/crates/ui-egui/src/panels/assets_panel.rs
 +++ b/crates/ui-egui/src/panels/assets_panel.rs
 @@ -2085,7 +2085,11 @@ fn enabled_libraries(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
@@ -315,7 +316,7 @@ index f6c6b947..37c2991e 100644
 +        if crate::ONLINE {
 +            hint(ui, tr("No libraries yet. Add a .figcraft file that was published as a library, or paste a team library's link."));
 +        } else {
-+            hint(ui, "No libraries yet. Add a .figcraft file that was published as a library.");
++            hint(ui, "No libraries yet.");
 +        }
      }
      let (mut remove, mut swap) = (None, None);
@@ -329,9 +330,18 @@ index f6c6b947..37c2991e 100644
          hint(ui, tr("This file uses team libraries on servers you haven't used here. They aren't contacted until you check them."));
          start_row(ui, |ui| {
              if crate::widgets::button(ui, tr("Check for updates"), false, true).clicked() && !crate::menus::dev_mode_refuses(app, CHECK) {
-@@ -2179,9 +2183,13 @@ fn enabled_libraries(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
-         add = crate::widgets::button(ui, tr("Add library file…"), false, true).clicked();
-     });
+@@ -2175,13 +2179,19 @@ fn enabled_libraries(app: &mut FigApp, ui: &mut Ui, w: f32, doc: &Document) {
+     }
+     ui.add_space(4.0);
+     let mut add = false;
+-    start_row(ui, |ui| {
+-        add = crate::widgets::button(ui, tr("Add library file…"), false, true).clicked();
+-    });
++    if !cfg!(target_arch = "wasm32") {
++        start_row(ui, |ui| {
++            add = crate::widgets::button(ui, tr("Add library file…"), false, true).clicked();
++        });
++    }
      ui.add_space(4.0);
 -    let pasted = start_row(ui, |ui| {
 -        crate::widgets::text_field(ui, Id::unique("asset_add_link"), "", w - PAD * 2.0, tr("Paste a team library link (a view link)"))
@@ -376,7 +386,7 @@ index 33df84df..52083f9e 100644
          app.run("proto.present", json!({}));
      }
 diff --git a/crates/ui-egui/src/panels/shortcuts_panel.rs b/crates/ui-egui/src/panels/shortcuts_panel.rs
-index a503ea02..135d7f7b 100644
+index a503ea02..8c35de9c 100644
 --- a/crates/ui-egui/src/panels/shortcuts_panel.rs
 +++ b/crates/ui-egui/src/panels/shortcuts_panel.rs
 @@ -121,6 +121,7 @@ fn rows(group: Option<Group>, query: &str, platform: Platform) -> Vec<Row> {
@@ -387,6 +397,40 @@ index a503ea02..135d7f7b 100644
          .map(|(b, mine)| (b, mine, i18n::command(b.id, b.title())))
          .filter(|(b, _, label)| wanted(Some(b.group), label, b.title()))
          .map(|(b, mine, label)| Row { id: Some(b.id), label, keys: shown(mine.unwrap_or(b).keys(platform), platform), custom: mine.is_some() })
+@@ -134,7 +135,8 @@ fn rows(group: Option<Group>, query: &str, platform: Platform) -> Vec<Row> {
+             }
+         }
+     }
+-    out.extend(GESTURES.iter().filter(|(g, label, ..)| wanted(Some(*g), tr(label), label)).map(|(_, label, mac, other)| Row {
++    let gestures = GESTURES.iter().filter(|(_, label, ..)| crate::ONLINE || !label.starts_with("Live session:"));
++    out.extend(gestures.filter(|(g, label, ..)| wanted(Some(*g), tr(label), label)).map(|(_, label, mac, other)| Row {
+         id: None,
+         label: tr(label).into(),
+         keys: vec![tr(if platform == Platform::Mac { mac } else { other }).to_string()],
+diff --git a/crates/ui-egui/src/services.rs b/crates/ui-egui/src/services.rs
+index 1f35da12..e3b1437f 100644
+--- a/crates/ui-egui/src/services.rs
++++ b/crates/ui-egui/src/services.rs
+@@ -366,13 +366,13 @@ pub fn save_forgotten_on_open() -> String {
+ /// (`None`: the page keeps no copies, as in host mode).
+ pub fn browser_stopped(unsaved: usize, kept: Option<usize>) -> String {
+     let next = match kept {
+-        _ if unsaved == 0 => i18n::tr("Reload the page to start again."),
+-        None => i18n::tr("Unsaved changes were not kept. Reload the page to start again."),
+-        Some(kept) if kept >= unsaved => i18n::tr("Reload the page to get your unsaved files back."),
+-        Some(0) => i18n::tr("Your unsaved files were too large for the browser to keep."),
+-        Some(_) => i18n::tr("Reload the page to get back the unsaved files the browser had room for."),
++        _ if unsaved == 0 => i18n::tr("Restart the editor to start again."),
++        None => i18n::tr("Unsaved changes were not kept. Restart the editor to start again."),
++        Some(kept) if kept >= unsaved => i18n::tr("Restart the editor to get your unsaved files back."),
++        Some(0) => i18n::tr("Your unsaved files were too large to keep."),
++        Some(_) => i18n::tr("Restart the editor to get back the unsaved files there was room for."),
+     };
+-    format!("{} {next}", i18n::tr("FigCraft stopped because of an internal error."))
++    format!("{} {next}", "The editor stopped because of an internal error.")
+ }
+ 
+ /// The largest file read in the browser: wasm has at most 4 GiB of memory, and a file's contents
 diff --git a/crates/ui-egui/src/theme.rs b/crates/ui-egui/src/theme.rs
 index 412e83f8..c660a0ec 100644
 --- a/crates/ui-egui/src/theme.rs
