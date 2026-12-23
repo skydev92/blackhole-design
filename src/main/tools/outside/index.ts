@@ -77,15 +77,15 @@ export function serveOutside(window: BrowserWindow, bridge: EditorBridge, isRead
     sessions.delete(key);
   };
 
-  const run = async (agent: AgentId, token: string, call: Call, closed: AbortSignal) => {
+  const run = async (agent: AgentId, call: Call, closed: AbortSignal) => {
     if (call.tools !== digest) return failed(UPDATED);
+    const session = sessionOf(agent, call);
     const signal = AbortSignal.any([closed, AbortSignal.timeout(Math.min(Number(call.wait) || 0, LONGEST_WAIT))]);
     while (!isReady()) {
       if (signal.aborted) return failed(OPENING);
       await delay(LOOK_AGAIN);
     }
-    if (closed.aborted || tokens.get(agent) !== token) return failed(DISCONNECTED);
-    const session = sessionOf(agent, call);
+    if (closed.aborted || sessions.get(`${agent} ${call.session}`) !== session) return failed(DISCONNECTED);
     try {
       await session.permit(signal);
       const turn = call.name === "app_status" ? undefined : await session.permitDesign(signal);
@@ -104,7 +104,7 @@ export function serveOutside(window: BrowserWindow, bridge: EditorBridge, isRead
     try {
       const call = readCall(await readJson(request));
       if (call.end) leave(`${agent} ${call.session}`);
-      const result = call.end ? {} : await run(agent, token, call, closed.signal);
+      const result = call.end ? {} : await run(agent, call, closed.signal);
       if (tokens.get(agent) !== token) return reply(response, 401);
       reply(response, 200, result);
     } catch {

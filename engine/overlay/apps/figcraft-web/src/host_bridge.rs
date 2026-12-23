@@ -10,8 +10,8 @@ use figcraft_engine::board::is_board;
 use figcraft_engine::doc::geom::kurbo::{Line, ParamCurve as _, PathSeg};
 use figcraft_engine::doc::geom::{Affine, BezPath, Point, Rect, Shape as _, Vec2, transform_rect_bbox};
 use figcraft_engine::doc::geometry::shape_path;
-use figcraft_engine::doc::color::{BlendMode, ImageScaleMode, Paint, PaintKind};
-use figcraft_engine::doc::{Document, Effect, EffectKind, MaskType, Node, NodeId, NodeKind, Sizing, StrokeAlign, each_repeat};
+use figcraft_engine::doc::color::{BlendMode, Color, ImageScaleMode, Paint, PaintKind};
+use figcraft_engine::doc::{BOARD_PAGE, Document, Effect, EffectKind, MaskType, Node, NodeId, NodeKind, Sizing, StrokeAlign, each_repeat};
 use figcraft_engine::params::id_of;
 use figcraft_engine::{DocState, ToolId, all_commands};
 use figcraft_render::retained::pattern_sources_of;
@@ -655,7 +655,9 @@ fn blank(ds: &DocState) -> bool {
     for id in fresh.pages.clone() {
         let (Some(page), Some(own)) = (fresh.node_mut(id), doc.node(id)) else { continue };
         page.guid = own.guid;
-        if let (NodeKind::Page { background, .. }, NodeKind::Page { background: chosen, .. }) = (&mut page.kind, &own.kind) {
+        if let (NodeKind::Page { background, .. }, NodeKind::Page { background: chosen, .. }) = (&mut page.kind, &own.kind)
+            && (if is_board(doc) { *chosen == BOARD_PAGE } else { [Color::DEFAULT_PAGE, Color::DARK_PAGE].contains(chosen) })
+        {
             background.clone_from(chosen);
         }
     }
