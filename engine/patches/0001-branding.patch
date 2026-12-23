@@ -14,6 +14,35 @@ index c424dbc9..18fdd8b5 100644
              }
          }
      });
+diff --git a/crates/engine/src/keymap.rs b/crates/engine/src/keymap.rs
+index 4ca8d919..e2ab3f88 100644
+--- a/crates/engine/src/keymap.rs
++++ b/crates/engine/src/keymap.rs
+@@ -219,8 +219,6 @@ pub static KEYS: &[Binding] = &[
+     k(Essential, "file.close", &["Cmd+W"]),
+     k(Essential, "file.reopenClosed", &["Shift+Cmd+T"]),
+     k(Essential, "edit.findReplace", &["Cmd+F"]),
+-    // In a live session.
+-    k(Essential, "collab.cursorChat", &["/"]),
+     // Ctrl+Alt+P is Pixel preview on Windows and Linux here.
+     k(Essential, "plugins.runLast", &["Alt+Cmd+P"]).win(&["Ctrl+Alt+Shift+P"]),
+     // Tools
+@@ -264,7 +262,6 @@ pub static KEYS: &[Binding] = &[
+     k(View, "view.outlines", &["Shift+Cmd+O"]),
+     k(View, "view.pixelPreview", &["Ctrl+P"]).win(&["Ctrl+Alt+P"]),
+     k(View, "view.comments", &["Shift+C"]),
+-    k(View, "view.multiplayerCursors", &["Alt+Cmd+\\"]),
+     k(View, "view.snapPixel", &["Shift+Cmd+'"]),
+     // Windows: one help-center article writes Ctrl+1, another Alt+1; both open it there.
+     k(View, "view.layers", &["Alt+1"]).win(&["Alt+1", "Ctrl+1"]).label("Layers panel"),
+@@ -369,7 +366,6 @@ pub static KEYS: &[Binding] = &[
+     k(Edit, "edit.pasteProperties", &["Alt+Cmd+V"]),
+     k(Edit, "edit.copyAsPng", &["Shift+Cmd+C"]),
+     k(Edit, "edit.copyAsSvg", &["Alt+Shift+Cmd+C"]),
+-    k(Edit, "edit.copyLink", &["Cmd+L"]),
+     k(Edit, "file.export", &["Shift+Cmd+E"]),
+     k(Edit, "file.import", &["Shift+Cmd+I"]),
+     // Transform
 diff --git a/crates/ui-egui/src/canvas/board_facilitate.rs b/crates/ui-egui/src/canvas/board_facilitate.rs
 index cddf0138..6a90827c 100644
 --- a/crates/ui-egui/src/canvas/board_facilitate.rs

@@ -36,9 +36,9 @@ export function installMenu({ ask, toggleChat, switchPane, open, openSettings }:
     {
       label: "View",
       submenu: [
-        { label: "Ask About the Selection", accelerator: "CmdOrCtrl+Alt+K", click: ask },
-        { label: "Switch Between Editor and Chat", accelerator: "CmdOrCtrl+Alt+Shift+K", click: switchPane },
-        { label: "Show or Hide Chat", accelerator: "CmdOrCtrl+Shift+\\", click: toggleChat },
+        { label: "Ask About the Selection", accelerator: "CmdOrCtrl+L", click: ask },
+        { label: "Switch Between Editor and Chat", accelerator: "CmdOrCtrl+Alt+Shift+L", click: switchPane },
+        { label: "Show or Hide Chat", accelerator: "CmdOrCtrl+Alt+\\", click: toggleChat },
         { type: "separator" },
         { role: "togglefullscreen" },
         ...(app.isPackaged ? [] : [{ role: "toggleDevTools" } satisfies MenuItemConstructorOptions]),

@@ -12,7 +12,7 @@ export function TitleBar({ chatOpen, onToggleChat }: { chatOpen: boolean; onTogg
         type="button"
         aria-label={chatOpen ? "Hide chat" : "Show chat"}
         aria-pressed={chatOpen}
-        title={`${chatOpen ? "Hide" : "Show"} chat (${mac ? "⇧⌘\\" : "Ctrl+Shift+\\"})`}
+        title={`${chatOpen ? "Hide" : "Show"} chat (${mac ? "⌥⌘\\" : "Ctrl+Alt+\\"})`}
         onClick={onToggleChat}
         className="no-drag ml-auto grid size-7 place-items-center rounded-md text-tertiary hover:bg-hover hover:text-primary aria-pressed:text-primary"
       >
