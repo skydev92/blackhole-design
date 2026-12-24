@@ -230,7 +230,7 @@ Your rules exclude test files. Each pull request is checked with the type check,
 - **Cursor's lock with other models in the newest version.** Cursor updated itself during the work. `composer-2.5`, Auto and `grok-4.7` passed the lock check in version 2026.11.22, and `composer-2.5` passed it in 2026.12.23. The models of other companies had no included usage left.
 - **A signed-in Cursor with the plugin from its own folder.** I gave Cursor the connected plugin through an option, because I did not change your real `~/.cursor`.
 - **Cursor's and OpenCode's terms** for use inside another app. Both publish ACP for this purpose, but I did not check their terms.
-- **Windows.** No new agent was tried there, and `launch.ts` needs a place to look for each one.
+- **Windows.** No new agent was tried there. The places of Cursor and OpenCode come from their installers' own scripts.
 - **The desktop apps of the three.** I used the command line versions only.
 
 ## Limits to accept

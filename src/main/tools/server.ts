@@ -15,7 +15,12 @@ export type Tool = {
 
 export type ToolCall = { id: string; tool: string; input: unknown; status: "running" | "done" | "failed" };
 
-export type ToolEndpoint = { url: string; token: string; watch: (path: string, listener: (call: ToolCall) => void) => void };
+export type ToolEndpoint = {
+  url: string;
+  token: string;
+  names: (path: string) => string[];
+  watch: (path: string, listener: (call: ToolCall) => void) => void;
+};
 
 type Request = { id?: number | string; method: string; params?: Record<string, unknown> };
 
@@ -111,5 +116,10 @@ export async function startToolServer(toolsFor: (path: string) => Tool[]): Promi
       reply(response, 400);
     }
   });
-  return { url: `http://127.0.0.1:${port}/`, token, watch: (path, listener) => listeners.set(path, listener) };
+  return {
+    url: `http://127.0.0.1:${port}/`,
+    token,
+    names: (path) => toolsFor(path).map(({ name }) => name),
+    watch: (path, listener) => listeners.set(path, listener),
+  };
 }

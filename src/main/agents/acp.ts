@@ -6,7 +6,7 @@ import { AGENTS, type AgentId, type AgentInput, type AgentModel, type AgentState
 import { app } from "electron";
 import { settings, updateSettings } from "../settings";
 import type { ToolCall, ToolEndpoint } from "../tools/server";
-import { findAgent, type Launch, onJsonLines, readOutput, startAgent, stopGroup, workspace } from "./launch";
+import { findAgent, type Launch, notSupported, onJsonLines, readVersion, startAgent, stopGroup, workspace } from "./launch";
 import { type AgentRunner, type Emit, MEDIA_TYPES, type RunnerTurn, untilStopLimit } from "./runner";
 
 export const EDITOR_SERVER = "blackhole_editor";
@@ -24,10 +24,9 @@ export type AcpAgent = {
   env: () => NodeJS.ProcessEnv;
   startModel: (models: string[], current: string) => string | undefined;
   isLocked?: (options: SessionOption[]) => boolean;
-  lock?: (startFolder: string) => Promise<void>;
+  lock?: (startFolder: string, tools: string[]) => Promise<void>;
   sharesFolder?: boolean;
   sharesModel?: boolean;
-  isSupported?: (version: string) => boolean;
   isSignedIn?: (launch: Launch) => Promise<boolean>;
   failureText?: RegExp;
 };
@@ -41,9 +40,6 @@ type Update = { sessionUpdate: string; messageId?: string; content?: { type: str
 type Request = { id?: number | string; method: string; params?: Record<string, unknown> };
 
 type Answer = { id: number; result?: unknown; error?: { code: number; message: string; data?: unknown } };
-
-const notSupported = ({ id }: AcpAgent) =>
-  `This version of ${AGENTS[id].name} is not supported. Update ${AGENTS[id].name} or this app, then try again.`;
 
 class AcpError extends Error {
   constructor(
@@ -217,7 +213,7 @@ class AcpProcess {
 
   private async openSession(method: string, params: object) {
     const opened = await this.request<Opened>(method, params);
-    if (this.agent.isLocked?.(opened.configOptions ?? []) === false) throw new AcpError(notSupported(this.agent), "other");
+    if (this.agent.isLocked?.(opened.configOptions ?? []) === false) throw new AcpError(notSupported(this.agent.id), "other");
     return opened;
   }
 
@@ -279,6 +275,8 @@ const untilAborted = (signal: AbortSignal) =>
 export class AcpRunner implements AgentRunner {
   private starting: Promise<AcpProcess> | undefined;
   private process: AcpProcess | undefined;
+  private replies = 0;
+  private failed = false;
 
   constructor(
     private readonly agent: AcpAgent,
@@ -286,18 +284,18 @@ export class AcpRunner implements AgentRunner {
   ) {}
 
   async probe(): Promise<AgentState> {
-    const { id, isSupported, isSignedIn } = this.agent;
+    const { id, isSignedIn } = this.agent;
+    const { failed } = this;
     const launch = await this.find();
     if (!launch) return { kind: "missing" };
     try {
       const signedIn = isSignedIn?.(launch).catch(() => true);
-      const version = /\d[\w.-]*/.exec(await readOutput(launch, ["--version"]))?.[0] ?? "";
-      if (isSupported?.(version) === false) return { kind: "broken", message: notSupported(this.agent) };
+      const version = await readVersion(id, launch);
       if ((await signedIn) === false) {
-        this.dispose();
+        if (this.replies === 0) this.dispose();
         return { kind: "signed-out", version };
       }
-      const process = await this.starting;
+      const process = await (failed ? this.connect() : this.starting);
       if (process?.canForget) await this.saveModels(process).catch(() => undefined);
       return { kind: "ready", version, models: settings().agentModels[id] };
     } catch (error) {
@@ -316,10 +314,12 @@ export class AcpRunner implements AgentRunner {
   }
 
   async run(turn: RunnerTurn, emit: Emit, signal: AbortSignal) {
+    this.replies += 1;
     await untilStopLimit(this.reply(turn, emit, signal), signal, () => {
       emit({ type: "end", outcome: "stopped" });
       this.dispose();
     });
+    this.replies -= 1;
   }
 
   dispose() {
@@ -333,6 +333,7 @@ export class AcpRunner implements AgentRunner {
     } catch (error) {
       if (signal.aborted) return emit({ type: "end", outcome: "stopped" });
       const reason = error instanceof AcpError ? error.reason : "other";
+      if (reason === "signed-out" && this.replies === 1) this.dispose();
       emit({ type: "end", outcome: "failed", reason, message: (error as Error).message });
     }
   }
@@ -360,7 +361,7 @@ export class AcpRunner implements AgentRunner {
       const launch = await this.find();
       if (!launch) throw new Error(`${name} is not installed.`);
       const tools = await this.tools;
-      await lock?.(workspace());
+      await lock?.(workspace(), tools.names(`/${id}/`));
       const process = new AcpProcess(this.agent, startAgent(launch, args, {}, true), tools, () => {
         if (this.process !== process) return;
         this.process = undefined;
@@ -370,8 +371,10 @@ export class AcpRunner implements AgentRunner {
       limit = setTimeout(() => process.stop(), START_LIMIT_MS);
       await process.initialize();
       await this.saveModels(process);
+      this.failed = false;
       return process;
     } catch (error) {
+      this.failed = true;
       this.process?.stop();
       this.starting = undefined;
       throw error;

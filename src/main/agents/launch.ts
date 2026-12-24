@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { promisify } from "node:util";
-import type { AgentId } from "@shared/agent";
+import { AGENTS, type AgentId } from "@shared/agent";
 import { app } from "electron";
 import { PROGRAMS } from "./programs";
 
@@ -33,11 +33,14 @@ let searchPath: Promise<string> | undefined;
 async function readSearchPath() {
   const inherited = process.env.PATH ?? "";
   const home = homedir();
+  const local = process.env.LOCALAPPDATA ?? join(home, "AppData", "Local");
   const extra = windows
     ? [
         join(process.env.APPDATA ?? join(home, "AppData", "Roaming"), "npm"),
-        join(process.env.LOCALAPPDATA ?? join(home, "AppData", "Local"), "Programs", "OpenAI", "Codex", "bin"),
+        join(local, "Programs", "OpenAI", "Codex", "bin"),
+        join(local, "cursor-agent"),
         join(home, ".local", "bin"),
+        join(home, ".opencode", "bin"),
       ]
     : [join(home, ".local", "bin"), join(home, ".claude", "local"), join(home, ".opencode", "bin"), "/opt/homebrew/bin", "/usr/local/bin"];
   let login = "";
@@ -52,10 +55,10 @@ async function readSearchPath() {
   return [...new Set([...inherited.split(delimiter), ...login.split(delimiter), ...extra].filter(Boolean))].join(delimiter);
 }
 
-function windowsExecutable(agent: AgentId, shim: string) {
-  const folder = dirname(shim);
+function behindShim(agent: AgentId, folder: string) {
   const modules = basename(folder) === ".bin" ? dirname(folder) : join(folder, "node_modules");
-  return PROGRAMS[agent].inNodeModules?.(modules) ?? "";
+  const { besideShim, inNodeModules } = PROGRAMS[agent];
+  return besideShim?.(folder) ?? [inNodeModules?.(modules) ?? ""];
 }
 
 export async function findAgent(agent: AgentId): Promise<Launch | undefined> {
@@ -67,8 +70,8 @@ export async function findAgent(agent: AgentId): Promise<Launch | undefined> {
     const plain = join(dir, command + (windows ? ".exe" : ""));
     if (existsSync(plain)) return { file: plain, args: [], env };
     if (windows && existsSync(join(dir, `${command}.cmd`))) {
-      const file = windowsExecutable(agent, join(dir, `${command}.cmd`));
-      if (file && existsSync(file)) return { file, args: [], env };
+      const [file, ...args] = behindShim(agent, dir);
+      if (file && existsSync(file)) return { file, args, env };
     }
   }
   return undefined;
@@ -92,6 +95,15 @@ export async function readOutput(launch: Launch, args: string[]) {
     windowsHide: true,
   });
   return stdout;
+}
+
+export const notSupported = (agent: AgentId) =>
+  `This version of ${AGENTS[agent].name} is not supported. Update ${AGENTS[agent].name} or this app, then try again.`;
+
+export async function readVersion(agent: AgentId, launch: Launch) {
+  const version = /\d[\w.-]*/.exec(await readOutput(launch, ["--version"]))?.[0] ?? "";
+  if (PROGRAMS[agent].isSupported?.(version) === false) throw new Error(notSupported(agent));
+  return version;
 }
 
 export function startAgent(launch: Launch, args: string[], env: NodeJS.ProcessEnv = {}, ownGroup = false) {

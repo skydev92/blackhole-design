@@ -12,10 +12,11 @@ const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
 
 const batch = (text: string) => text.replaceAll("%", "%%");
 
-function signInScript(agent: AgentId, { file, env }: Launch) {
+function signInScript(agent: AgentId, { file, args, env }: Launch) {
   const command = PROGRAMS[agent].signIn;
-  if (process.platform !== "win32") return `#!/bin/sh\nexport PATH=${quote(env.PATH ?? "")}\n${quote(file)} ${command}\n`;
-  return ["@echo off", "chcp 65001 >nul", `"${batch(file)}" ${command}`, "pause", ""].join("\r\n");
+  const parts = [file, ...args];
+  if (process.platform !== "win32") return `#!/bin/sh\nexport PATH=${quote(env.PATH ?? "")}\n${parts.map(quote).join(" ")} ${command}\n`;
+  return ["@echo off", "chcp 65001 >nul", `${parts.map((part) => `"${batch(part)}"`).join(" ")} ${command}`, "pause", ""].join("\r\n");
 }
 
 async function openTerminal(agent: AgentId, launch: Launch) {

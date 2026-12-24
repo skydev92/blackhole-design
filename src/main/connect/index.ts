@@ -2,7 +2,7 @@ import { rmSync } from "node:fs";
 import { AGENTS, CHAT_APP_IDS, type ChatAppId, type ZipAppId } from "@shared/agent";
 import type { ChatAppState } from "@shared/outside";
 import { type BrowserWindow, dialog, ipcMain, shell } from "electron";
-import { findAgent, type Launch, readOutput } from "../agents/launch";
+import { findAgent, type Launch, readOutput, readVersion } from "../agents/launch";
 import type { EditorBridge } from "../editor/bridge";
 import { settings, updateSettings } from "../settings";
 import type { ChatAppAccess } from "../tools/outside";
@@ -38,7 +38,10 @@ async function removeFrom(launch: Launch, agent: ZipAppId) {
 }
 
 async function installPlugin(launch: Launch, agent: ChatAppId) {
-  if (agent === "cursor" || agent === "opencode") return installFolder(agent);
+  if (agent === "cursor" || agent === "opencode") {
+    await readVersion(agent, launch);
+    return installFolder(agent);
+  }
   await removeFrom(launch, agent);
   await plugin(launch, ["marketplace", "add", pluginDir()]);
   await plugin(launch, INSTALL[agent]);

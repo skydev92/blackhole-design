@@ -11,12 +11,12 @@ const PERMISSIONS = {
   deny: ["Shell(*)", "Read(**)", "Write(**)", "WebFetch(*)"],
 };
 
-const HOOKS = {
+const hooks = (tools: string[]) => ({
   version: 1,
   hooks: {
-    preToolUse: [{ matcher: "^(?!MCP:(editor_|project_|offer_codex$))", command: `echo '{"permission":"deny"}'`, failClosed: true }],
+    preToolUse: [{ matcher: `^(?!MCP:(${tools.join("|")})$)`, command: `echo '{"permission":"deny"}'`, failClosed: true }],
   },
-};
+});
 
 const RULE = `---
 description: Blackhole Design
@@ -50,14 +50,13 @@ export const CURSOR: AcpAgent = {
   sharesFolder: true,
   sharesModel: true,
   env: () => ({ CURSOR_CONFIG_DIR: ownFolder(), CURSOR_DATA_DIR: ownFolder() }),
-  isSupported: (version) => /^20\d\d\.\d+\.\d+/.test(version),
   isSignedIn: async (launch) => JSON.parse(await readOutput(launch, ["status", "--format", "json"])).isAuthenticated === true,
-  async lock(startFolder) {
+  async lock(startFolder, tools) {
     const rules = join(startFolder, ".cursor");
     await rm(projects(), { recursive: true, force: true });
     await write(rules, "cli.json", JSON.stringify({ permissions: PERMISSIONS }));
     await write(join(rules, "rules"), "blackhole-design.mdc", RULE);
-    await write(join(projectOf(startFolder), ".cursor"), "hooks.json", JSON.stringify(HOOKS));
+    await write(join(projectOf(startFolder), ".cursor"), "hooks.json", JSON.stringify(hooks(tools)));
   },
   isLocked: () => existsSync(join(projectOf(workspace()), ".workspace-trusted")),
   startModel: (models) => models.find((id) => /^composer-2\.5\b/.test(id)),
