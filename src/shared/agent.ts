@@ -4,14 +4,13 @@ export type AgentId = (typeof AGENT_IDS)[number];
 export const CHAT_APP_IDS = ["codex", "claude"] as const satisfies readonly AgentId[];
 export type ChatAppId = (typeof CHAT_APP_IDS)[number];
 
-type About = { name: string; mark: string; ability: string; note?: string; createsImages: boolean; readsPdf: boolean };
+type About = { name: string; ability: string; note?: string; createsImages: boolean; readsPdf: boolean };
 
 export const AGENTS: Record<AgentId, About> = {
-  codex: { name: "Codex", mark: "Cx", ability: "Edits your design and creates new images", createsImages: true, readsPdf: false },
-  claude: { name: "Claude Code", mark: "Cl", ability: "Edits your design with the editor's tools", createsImages: false, readsPdf: true },
+  codex: { name: "Codex", ability: "Edits your design and creates new images", createsImages: true, readsPdf: false },
+  claude: { name: "Claude Code", ability: "Edits your design with the editor's tools", createsImages: false, readsPdf: true },
   opencode: {
     name: "OpenCode",
-    mark: "Oc",
     ability: "Edits with free models or your provider",
     note: "Some free models learn from your chats.",
     createsImages: false,

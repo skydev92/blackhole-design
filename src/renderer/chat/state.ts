@@ -558,8 +558,6 @@ export const chat = {
 
   choose: (agent: AgentId, model: string) => configure({ agent, models: { ...get().conversation.models, [agent]: model } }),
 
-  select: (agent: AgentId) => configure({ agent }),
-
   async drawArea(drawing: boolean) {
     set({ notice: undefined });
     await window.editor.setArea({ drawing }).catch((error) => set({ notice: readableError(error) }));

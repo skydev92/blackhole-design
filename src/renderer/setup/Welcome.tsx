@@ -5,7 +5,7 @@ import { AgentList } from "./AgentSetup";
 export function Welcome({ onDone }: { onDone: () => void }) {
   const ready = useChat(({ agents }) => AGENT_IDS.some((agent) => agents[agent]?.kind === "ready"));
   return (
-    <section aria-labelledby="welcome" className="flex min-h-0 flex-1 flex-col justify-center gap-5 overflow-y-auto px-5 py-6">
+    <section aria-labelledby="welcome" className="flex min-h-0 flex-1 flex-col justify-center-safe gap-5 overflow-y-auto px-5 py-6">
       <div>
         <h1 id="welcome" className="text-balance font-semibold text-lg leading-snug">
           Design by asking

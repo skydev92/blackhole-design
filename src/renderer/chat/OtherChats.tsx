@@ -1,12 +1,11 @@
 import { AGENTS } from "@shared/agent";
 import { OUTSIDE_PICTURES, type OutsideQuestion, type OutsideResult, type OutsideWork } from "@shared/outside";
-import clsx from "clsx";
 import { X } from "lucide-react";
 import { useOutside } from "../outside-state";
 import { ActionButton } from "../ui/ActionButton";
 import { IconButton } from "../ui/IconButton";
+import { AgentIcon } from "./AgentIcon";
 import { EditCard } from "./EditCard";
-import { AGENT_DOT } from "./names";
 
 const nameOf = (folder: string) => folder.split(/[\\/]/).findLast(Boolean);
 
@@ -37,7 +36,7 @@ function Work({ id, agent, folder, stopped }: OutsideWork) {
   const name = AGENTS[agent].name;
   return (
     <li className="flex min-h-8 items-center gap-2.5 pl-1">
-      <span className={clsx("size-2 shrink-0 rounded-full", AGENT_DOT[agent], !stopped && "animate-pulse")} />
+      <AgentIcon agent={agent} small working={!stopped} />
       <p role="status" className="min-w-0 flex-1 truncate" title={folder ?? undefined}>
         <span className="font-medium">{stopped ? `You stopped ${name}` : `${name} is working`}</span>
         {folder && <span className="text-secondary"> from {nameOf(folder)}</span>}
@@ -65,7 +64,7 @@ function Result({ id, agent, ...result }: OutsideResult) {
   return (
     <li className="flex flex-col gap-1.5">
       <div className="flex items-center gap-2.5 pl-1">
-        <span className={clsx("size-2 shrink-0 rounded-full", AGENT_DOT[agent])} />
+        <AgentIcon agent={agent} small />
         <p className="min-w-0 flex-1 truncate" title={names.join("\n") || undefined}>
           <span className="font-medium">{AGENTS[agent].name}</span>
           <span className="text-secondary">{what}</span>

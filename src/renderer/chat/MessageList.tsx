@@ -6,6 +6,7 @@ import { memo, useLayoutEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { IconButton } from "../ui/IconButton";
+import { AgentIcon } from "./AgentIcon";
 import { AttachmentChip } from "./AttachmentChip";
 import { SentContext } from "./ContextChip";
 import { EditCard } from "./EditCard";
@@ -116,7 +117,7 @@ function CodexOffer({ request, messageId }: { request: string; messageId: string
         onClick={() => chat.sendToCodex(messageId, request)}
         className="flex items-center gap-2 self-start rounded-lg border border-line-strong px-3 py-1.5 font-medium hover:bg-hover disabled:text-tertiary"
       >
-        <span className="size-2 rounded-full bg-codex" />
+        <AgentIcon agent="codex" small />
         {ready ? "Create it with Codex" : "Codex is not ready"}
       </button>
       <p className="text-tertiary text-xs">Codex gets the request above, this chat and its attachments.</p>

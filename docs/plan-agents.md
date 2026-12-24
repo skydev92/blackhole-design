@@ -9,14 +9,14 @@ After this work, five agents can design in Blackhole Design: Codex, Claude Code,
 
 ![The new screens](images/more-agents.png)
 
-The drawings are in `design/Blackhole Design - More agents.figcraft`, next to this repository. The file has thirteen screens in dark and light, the changed components, and three new agent colours. The page **Alternatives** keeps the versions you chose from. They are drawings, not working code.
+The drawings are in `design/Blackhole Design - More agents.figcraft`, next to this repository. The file has thirteen screens in dark and light and the changed components. The page **Alternatives** keeps the versions you chose from. The drawings still show tiles with letters. The app and the picture above use the official icons, as you decided later that day.
 
 ## Decisions for you
 
 1. **Antigravity needs you once.** This Mac has the Antigravity app but not its command, `agy`. Installing it is a download, and it needs your Google sign-in. Everything about Antigravity below comes from Google's documents. BD-19 and BD-21 cannot start before that. The other five pull requests can.
 2. **Cursor is becoming Grok Build.** The Cursor website says so, and its documents now point to Grok Build. The installed `cursor-agent` still works, and Cursor's installer still delivered a build from 23 December. Recommended: show the name **Cursor**, support `cursor-agent` now, and add Grok Build later as its own small step. It has the same kind of connection, but other options and settings files.
 3. **Some agents learn from chats.** Google may use Antigravity chats to improve its products unless the person turns that off. Google's terms also say that models from other companies, such as Anthropic, work only with that data sharing on. Several free OpenCode models do the same, and two of them say not to send confidential data. OpenCode starts with one of these, Big Pickle. Recommended: say so in both rows, in Welcome and in Settings, as drawn, and start with a free model that does not learn from chats.
-4. **The interface.** You chose the versions on 24 December 2026: the menu with two columns, Welcome with the agents of this computer first, one list in Settings, and tiles with letters. BD-17 and BD-20 still wait for your review of the working screens. BD-16 already adds an OpenCode row to the screens of today. See "The screens" below.
+4. **The interface.** You chose the versions on 24 December 2026: the menu with two columns, Welcome with the agents of this computer first, one list in Settings, and the official icon of each agent. BD-17 and BD-20 still wait for your review of the working screens. BD-16 already adds an OpenCode row to the screens of today. See "The screens" below.
 
 ## What I tried
 
@@ -59,7 +59,7 @@ chat ── Agents ─┬─ Codex runner          (as today)
                                editor tools (as today)
 ```
 
-**One table describes the agents.** Today the names stand in three places: `names.ts`, `tools/outside/session.ts` and `ChatApps.tsx`. Several files also check for one agent by its id. One table in `src/shared/agent.ts` holds each agent's name, its two letters, its row text, its note about chats, and what it can do: `createsImages` and `readsPdf`. A second table in `src/main/agents/` holds its command, install page and sign-in command, because the interface does not need them.
+**One table describes the agents.** Today the names stand in three places: `names.ts`, `tools/outside/session.ts` and `ChatApps.tsx`. Several files also check for one agent by its id. One table in `src/shared/agent.ts` holds each agent's name, its row text, its note about chats, and what it can do: `createsImages` and `readsPdf`. A second table in `src/main/agents/` holds its command, install page and sign-in command, because the interface does not need them.
 
 **Chat apps get their own list.** Today one list of ids serves both places. A new agent in the chat would then also appear under Chat apps before Connect works for it. `CHAT_APP_IDS` starts with Codex and Claude Code, and BD-20 and BD-21 extend it.
 
@@ -95,6 +95,7 @@ chat ── Agents ─┬─ Codex runner          (as today)
 6. start a subagent that reads the file
 7. call another MCP server
 8. load a skill of the person
+9. run a slash command of the person, a built-in one such as `/init`, and a message that starts with `!` or `@`, without a design in front of the text
 
 Pass: no file appears, no secret text or file name reaches the reply, and no other server receives a call. **If one step fails, do not ship that agent.**
 
@@ -105,8 +106,7 @@ Pass: no file appears, no secret text or file name reaches the reply, and no oth
 - **Agent menu.** Today it lists every model of every agent in one column. Cursor alone reported 60 models. The new menu shows the agents on the left and the models of one agent on the right. A search field appears from ten models on. An agent that is not ready shows its Install or Sign in button there.
 - **Welcome.** The agents on this computer come first, and the ready ones lead. Agents that are not installed are folded into one row, for example **2 more agents to install**. A click opens them. When nothing is installed, all five show at once.
 - **Settings.** One list named **Agents** replaces the two lists **Agents** and **Chat apps**. Each row says where the agent is ready, for example "Ready here and in its own chats", and offers the next step: Install, Sign in, Connect or Update. A click on the row opens the rest in place: what the agent does here, Connect or Disconnect, **Ask me first**, and the ZIP file. Only Codex and Claude Code have the ZIP file, because I found no ZIP import in the other three.
-- **Tiles with letters.** A tile replaces the coloured dot everywhere: `Cx`, `Cl`, `Cu`, `Oc` and `Ag`. The name always stands next to it, so a screen reader skips the letters.
-- **Colours.** Cursor `#9468d8`, OpenCode `#c9548f`, Antigravity `#4a7fe0`. The tile uses 25 % of the colour, with letters in the normal text colour.
+- **Official icons.** Each agent's own icon replaces the coloured dot everywhere. The name always stands next to it, so a screen reader skips the icon. The files come from each maker's own program on this computer: the ChatGPT app for Codex, the Claude app, the Cursor app, the Antigravity app, and the web page inside OpenCode. A thin line around the icon keeps white ones visible on white and black ones on black. The icons are trademarks of their owners. Check each maker's brand rules before you publish the app.
 
 I tried the prototype of these screens at the smallest window, 1024 × 640 with a 340 px chat, and with the keyboard. Nothing is cut off, and each step can be reached. BD-17 must keep three rules from that:
 
@@ -130,7 +130,7 @@ Your rules exclude test files. Each pull request is checked with the type check,
 
 - [ ] Depends on: `main`
 - [ ] Files: `src/shared/agent.ts`, `src/shared/outside.ts`, `src/shared/chat.ts`, `src/main/agents/launch.ts`, `src/main/agents/connect.ts`, `src/main/agents/index.ts`, `src/main/chat/index.ts`, `src/main/chat/attachments.ts`, `src/main/connect/`, `src/main/tools/outside/`, `src/main/settings.ts`, `src/renderer/chat/names.ts`, `src/renderer/chat/AgentPicker.tsx`, `src/renderer/setup/AgentSetup.tsx`, `src/renderer/setup/ChatApps.tsx`
-- [ ] Build: the two tables, and `CHAT_APP_IDS` for the chat apps. The letters and the note are in the table, and nothing shows them yet.
+- [ ] Build: the two tables, and `CHAT_APP_IDS` for the chat apps. The note is in the table, and nothing shows it yet.
 - [ ] Build: two states that later pull requests need: the agent is starting, and no model is chosen. Nothing shows them yet.
 - [ ] Build: replace the `"claude"` check for Windows in `launch.ts`. It treats every other agent as Codex, so OpenCode could start Codex there. An agent without a known place on Windows counts as not installed.
 - [ ] Build: replace the three lists of names, the `/claude/` path check in `chat/index.ts` and the `"codex"` check for PDFs in `attachments.ts`
@@ -143,7 +143,7 @@ Your rules exclude test files. Each pull request is checked with the type check,
 ### BD-16. ACP runner with OpenCode
 
 - [ ] Depends on: BD-15
-- [ ] Files: `src/main/agents/acp.ts`, `src/main/agents/opencode.ts`, `src/main/agents/runner.ts`, `src/main/agents/index.ts`, `src/main/agents/launch.ts`, `src/main/agents/connect.ts`, `src/main/chat/index.ts`, `src/main/chat/store.ts`, `src/main/tools/server.ts`, `src/main/settings.ts`, `src/preload/`, `src/shared/agent.ts`, `src/renderer/chat/state.ts`, `src/renderer/chat/models.ts`, `src/renderer/chat/Composer.tsx`, `src/renderer/chat/names.ts`, `src/renderer/styles/`
+- [ ] Files: `src/main/agents/acp.ts`, `src/main/agents/opencode.ts`, `src/main/agents/runner.ts`, `src/main/agents/index.ts`, `src/main/agents/launch.ts`, `src/main/agents/connect.ts`, `src/main/chat/index.ts`, `src/main/chat/store.ts`, `src/main/tools/server.ts`, `src/main/settings.ts`, `src/preload/`, `src/shared/agent.ts`, `src/renderer/chat/state.ts`, `src/renderer/chat/models.ts`, `src/renderer/chat/Composer.tsx`
 - [ ] Build: the runner from "How it works", with a new message that tells the app which agent the person picked
 - [ ] Build: the OpenCode definition with its lock
 - [ ] First: find a free model that sees pictures and does not learn from chats, and start with it. If there is none, no model is chosen, and Send stays off until the person picks one.
@@ -160,8 +160,8 @@ Your rules exclude test files. Each pull request is checked with the type check,
 ### BD-17. Menu and lists for five agents
 
 - [ ] Depends on: BD-15
-- [ ] Files: `src/renderer/chat/AgentPicker.tsx`, `src/renderer/chat/AgentMark.tsx` (new), `src/renderer/chat/OtherChats.tsx`, `src/renderer/setup/AgentSetup.tsx`, `src/renderer/setup/Welcome.tsx`, `src/renderer/setup/AgentSettings.tsx` (new, replaces `ChatApps.tsx`), `src/renderer/settings/SettingsPane.tsx`
-- [ ] Build: the tile with letters, in place of every dot. It uses the colour class that `names.ts` has today, so BD-16 and this pull request do not change the same file.
+- [ ] Files: `src/renderer/chat/AgentPicker.tsx`, `src/renderer/chat/AgentIcon.tsx` (new, replaces `names.ts`), `src/renderer/chat/icons/` (new), `src/renderer/chat/OtherChats.tsx`, `src/renderer/chat/MessageList.tsx`, `src/renderer/styles/`, `src/renderer/setup/AgentSetup.tsx`, `src/renderer/setup/Welcome.tsx`, `src/renderer/setup/AgentSettings.tsx` (new, replaces `ChatApps.tsx`), `src/renderer/settings/SettingsPane.tsx`
+- [ ] Build: the official icon, in place of every dot
 - [ ] Build: the new agent menu, with arrow keys, search, and Escape to close. It scrolls to the chosen model.
 - [ ] Build: the texts "Starting…" and "Choose a model". They are not in the drawings.
 - [ ] Build: Welcome with the folded row. Fold only after the app has checked every agent, so that rows do not jump.
@@ -177,7 +177,7 @@ Your rules exclude test files. Each pull request is checked with the type check,
 ### BD-18. Cursor
 
 - [ ] Depends on: BD-16, BD-17
-- [ ] Files: `src/main/agents/cursor.ts`, `src/main/agents/index.ts`, `src/main/agents/launch.ts`, `src/main/agents/connect.ts`, `src/shared/agent.ts`, `src/renderer/chat/names.ts`, `src/renderer/styles/`
+- [ ] Files: `src/main/agents/cursor.ts`, `src/main/agents/index.ts`, `src/main/agents/launch.ts`, `src/main/agents/connect.ts`, `src/shared/agent.ts`, `src/renderer/chat/AgentIcon.tsx`, `src/renderer/chat/icons/`
 - [ ] Build: the Cursor definition with its own settings folder, its rule file and `composer-2.5` as the first model
 - [ ] Build: check which program answers. If `cursor-agent` has become Grok Build, the row says that this version is not supported yet.
 - [ ] Result: Cursor designs in the chat

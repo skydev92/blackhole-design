@@ -3,8 +3,7 @@ import type { Preferences, Theme } from "@shared/shell";
 import { X } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
 import { chat } from "../chat/state";
-import { AgentList } from "../setup/AgentSetup";
-import { ChatApps } from "../setup/ChatApps";
+import { AgentSettings } from "../setup/AgentSettings";
 import { ActionButton } from "../ui/ActionButton";
 import { IconButton } from "../ui/IconButton";
 
@@ -66,10 +65,7 @@ export function SettingsPane({ preferences, onChange, onClose }: Props) {
           </fieldset>
         </Section>
         <Section title="Agents">
-          <AgentList />
-        </Section>
-        <Section title="Chat apps">
-          <ChatApps />
+          <AgentSettings />
         </Section>
         <Section title="About">
           <p>Blackhole Design {window.shell.version}</p>
