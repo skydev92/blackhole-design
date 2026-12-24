@@ -3,7 +3,7 @@ import { rmSync } from "node:fs";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { AGENT_IDS, type AgentId } from "@shared/agent";
+import { CHAT_APP_IDS, type ChatAppId } from "@shared/agent";
 import type { EditorDocument } from "@shared/editor";
 import type { OutsideResult, OutsideState } from "@shared/outside";
 import { app, type BrowserWindow, ipcMain } from "electron";
@@ -61,7 +61,7 @@ export function serveOutside(
   const sessions = new Map<string, OutsideSession>();
   const ended = new Set<string>();
   const grants = new Map<string, Grant>();
-  const tokens = new Map<AgentId, string>();
+  const tokens = new Map<ChatAppId, string>();
   let entry: { server: Server; port: number } | undefined;
   let results: OutsideResult[] = [];
 
@@ -80,7 +80,7 @@ export function serveOutside(
     desk,
     questions,
     onChange,
-    onResult: (agent: AgentId, { edits, notes }: Done) => {
+    onResult: (agent: ChatAppId, { edits, notes }: Done) => {
       const done = [...notes, ...edits.map((edit) => ({ edit }))].map((result) => ({ id: randomUUID(), agent, ...result }));
       results = [...done, ...results].slice(0, MOST_RESULTS);
       onChange();
@@ -95,7 +95,7 @@ export function serveOutside(
     },
   };
 
-  const sessionOf = (agent: AgentId, { session: id, folder: given }: Call) => {
+  const sessionOf = (agent: ChatAppId, { session: id, folder: given }: Call) => {
     const key = `${agent} ${id}`;
     const known = sessions.get(key);
     if (known) return known;
@@ -113,7 +113,7 @@ export function serveOutside(
     sessions.delete(key);
   };
 
-  const run = async (agent: AgentId, call: Call, closed: AbortSignal) => {
+  const run = async (agent: ChatAppId, call: Call, closed: AbortSignal) => {
     if (call.tools !== digest) return failed(UPDATED);
     if (ended.has(`${agent} ${call.session}`)) return failed(DISCONNECTED);
     const session = sessionOf(agent, call);
@@ -167,8 +167,8 @@ export function serveOutside(
   };
 
   const follow = async () => {
-    const known = AGENT_IDS.filter((id) => chatApps()[id]);
-    for (const id of AGENT_IDS.filter((id) => !known.includes(id))) {
+    const known = CHAT_APP_IDS.filter((id) => chatApps()[id]);
+    for (const id of CHAT_APP_IDS.filter((id) => !known.includes(id))) {
       tokens.delete(id);
       for (const [key, session] of sessions) if (session.grant.agent === id) leave(key);
       for (const [place, grant] of grants) if (grant.agent === id) grants.delete(place);
@@ -210,12 +210,12 @@ export function serveOutside(
   app.on("will-quit", close);
 
   return {
-    set: (id: AgentId, given: Partial<Access>) => {
+    set: (id: ChatAppId, given: Partial<Access>) => {
       const changed = change({ ...chatApps(), [id]: { ...NEW_ACCESS, ...chatApps()[id], ...given } });
       if (given.asks === false) questions.allow(id);
       return changed;
     },
-    remove: (id: AgentId) => {
+    remove: (id: ChatAppId) => {
       const { [id]: _removed, ...others } = chatApps();
       return change(others);
     },

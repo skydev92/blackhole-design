@@ -1,5 +1,5 @@
 import { rmSync } from "node:fs";
-import { AGENT_IDS, type AgentId } from "@shared/agent";
+import { AGENTS, CHAT_APP_IDS, type ChatAppId } from "@shared/agent";
 import type { ChatAppState } from "@shared/outside";
 import { type BrowserWindow, dialog, ipcMain, shell } from "electron";
 import { findAgent, type Launch, readOutput } from "../agents/launch";
@@ -7,21 +7,20 @@ import type { EditorBridge } from "../editor/bridge";
 import { settings, updateSettings } from "../settings";
 import type { ChatAppAccess } from "../tools/outside";
 import { chatApps } from "../tools/outside/access";
-import { AGENT_NAMES } from "../tools/outside/session";
 import { PLUGIN, pluginDir, pluginEdition, saveZips, writePlugin } from "./plugin";
 
 const ID = `${PLUGIN}@${PLUGIN}`;
 
-const INSTALL: Record<AgentId, string[]> = { claude: ["install", ID], codex: ["add", ID] };
-const REMOVE: Record<AgentId, string[]> = { claude: ["uninstall", ID], codex: ["remove", ID] };
+const INSTALL: Record<ChatAppId, string[]> = { claude: ["install", ID], codex: ["add", ID] };
+const REMOVE: Record<ChatAppId, string[]> = { claude: ["uninstall", ID], codex: ["remove", ID] };
 
-const LIST: Record<AgentId, string[]> = { claude: ["list", "--json"], codex: ["list", "--marketplace", PLUGIN, "--json"] };
+const LIST: Record<ChatAppId, string[]> = { claude: ["list", "--json"], codex: ["list", "--marketplace", PLUGIN, "--json"] };
 
 const plugin = (launch: Launch, args: string[]) => readOutput(launch, ["plugin", ...args]);
 
-async function launchOf(agent: AgentId) {
+async function launchOf(agent: ChatAppId) {
   const launch = await findAgent(agent);
-  if (!launch) throw new Error(`The command line version of ${AGENT_NAMES[agent]} is not on this computer.`);
+  if (!launch) throw new Error(`The command line version of ${AGENTS[agent].name} is not on this computer.`);
   return launch;
 }
 
@@ -32,34 +31,34 @@ const reasonOf = (error: unknown) => {
   return stderr?.trim().split("\n").at(-1) || message;
 };
 
-async function removeFrom(launch: Launch, agent: AgentId) {
+async function removeFrom(launch: Launch, agent: ChatAppId) {
   await plugin(launch, REMOVE[agent]).catch(() => undefined);
   await plugin(launch, ["marketplace", "remove", PLUGIN]).catch(() => undefined);
 }
 
-async function installPlugin(launch: Launch, agent: AgentId) {
+async function installPlugin(launch: Launch, agent: ChatAppId) {
   await removeFrom(launch, agent);
   await plugin(launch, ["marketplace", "add", pluginDir()]);
   await plugin(launch, INSTALL[agent]);
 }
 
-async function removePlugin(agent: AgentId) {
+async function removePlugin(agent: ChatAppId) {
   const launch = await launchOf(agent);
   await plugin(launch, REMOVE[agent]).catch(() => undefined);
   const isKept = (await plugin(launch, LIST[agent])).includes(ID);
   await plugin(launch, ["marketplace", "remove", PLUGIN]).catch(() => undefined);
-  const { [agent]: name } = AGENT_NAMES;
+  const { name } = AGENTS[agent];
   if (isKept) throw new Error(`${name} kept the plugin. Run “${agent} plugin ${REMOVE[agent].join(" ")}”.`);
   if (LISTED.test(await plugin(launch, ["marketplace", "list", "--json"])))
     throw new Error(`${name} kept the plugin's source. Run “${agent} plugin marketplace remove ${PLUGIN}”.`);
 }
 
-const isLeft = (agent: AgentId) => settings().pluginsLeft.includes(agent);
+const isLeft = (agent: ChatAppId) => settings().pluginsLeft.includes(agent);
 
-const markLeft = (agent: AgentId, left: boolean) =>
+const markLeft = (agent: ChatAppId, left: boolean) =>
   updateSettings({ pluginsLeft: [...settings().pluginsLeft.filter((id) => id !== agent), ...(left ? [agent] : [])] });
 
-function stateOf(agent: AgentId): ChatAppState {
+function stateOf(agent: ChatAppId): ChatAppState {
   const access = chatApps()[agent];
   if (!access) return { agent, setup: isLeft(agent) ? "left" : "none", asks: false };
   const setup = access.edition === undefined ? "by-hand" : access.edition === pluginEdition() ? "connected" : "outdated";
@@ -67,7 +66,7 @@ function stateOf(agent: AgentId): ChatAppState {
 }
 
 export function serveConnect(window: BrowserWindow, bridge: EditorBridge, access: ChatAppAccess) {
-  const list = () => AGENT_IDS.map(stateOf);
+  const list = () => CHAT_APP_IDS.map(stateOf);
 
   const write = async () => {
     const commands = await bridge.commands().catch(() => undefined);
@@ -75,13 +74,13 @@ export function serveConnect(window: BrowserWindow, bridge: EditorBridge, access
     writePlugin(commands);
   };
 
-  const clean = async (agent: AgentId) => {
+  const clean = async (agent: ChatAppId) => {
     markLeft(agent, true);
     await removePlugin(agent);
     markLeft(agent, false);
   };
 
-  const connect = async (agent: AgentId) => {
+  const connect = async (agent: ChatAppId) => {
     const launch = await launchOf(agent);
     const { [agent]: before } = chatApps();
     await write();
@@ -92,13 +91,13 @@ export function serveConnect(window: BrowserWindow, bridge: EditorBridge, access
     } catch (error) {
       if (!before) await access.remove(agent);
       if (before?.edition === undefined) await clean(agent).catch(() => undefined);
-      throw new Error(`${AGENT_NAMES[agent]} did not take the plugin. ${reasonOf(error)}`);
+      throw new Error(`${AGENTS[agent].name} did not take the plugin. ${reasonOf(error)}`);
     }
     await access.set(agent, { edition: pluginEdition() });
     markLeft(agent, false);
   };
 
-  const disconnect = async (agent: AgentId) => {
+  const disconnect = async (agent: ChatAppId) => {
     const wasInstalled = isLeft(agent) || chatApps()[agent]?.edition !== undefined;
     if (wasInstalled) markLeft(agent, true);
     await access.remove(agent);
@@ -106,7 +105,7 @@ export function serveConnect(window: BrowserWindow, bridge: EditorBridge, access
     if (list().every(({ setup }) => setup === "none")) rmSync(pluginDir(), { recursive: true, force: true });
   };
 
-  const save = async (agent: AgentId) => {
+  const save = async (agent: ChatAppId) => {
     const { filePaths } = await dialog.showOpenDialog(window, {
       properties: ["openDirectory", "createDirectory"],
       buttonLabel: "Save Here",
@@ -127,10 +126,10 @@ export function serveConnect(window: BrowserWindow, bridge: EditorBridge, access
   };
 
   ipcMain.handle("chat-apps:list", () => inTurn(async () => undefined));
-  ipcMain.handle("chat-apps:connect", (_event, agent: AgentId) => inTurn(() => connect(agent)));
-  ipcMain.handle("chat-apps:disconnect", (_event, agent: AgentId) => inTurn(() => disconnect(agent)));
-  ipcMain.handle("chat-apps:set-asks", (_event, agent: AgentId, asks: boolean) =>
+  ipcMain.handle("chat-apps:connect", (_event, agent: ChatAppId) => inTurn(() => connect(agent)));
+  ipcMain.handle("chat-apps:disconnect", (_event, agent: ChatAppId) => inTurn(() => disconnect(agent)));
+  ipcMain.handle("chat-apps:set-asks", (_event, agent: ChatAppId, asks: boolean) =>
     inTurn(async () => chatApps()[agent] && (await access.set(agent, { asks: asks === true }))),
   );
-  ipcMain.handle("chat-apps:save-zip", (_event, agent: AgentId) => inTurn(() => save(agent)));
+  ipcMain.handle("chat-apps:save-zip", (_event, agent: ChatAppId) => inTurn(() => save(agent)));
 }

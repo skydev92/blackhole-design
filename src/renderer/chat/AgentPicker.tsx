@@ -1,9 +1,9 @@
-import { AGENT_IDS, type AgentId } from "@shared/agent";
+import { AGENT_IDS, AGENTS, type AgentId } from "@shared/agent";
 import clsx from "clsx";
 import { Check, ChevronDown } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { currentModel } from "./models";
-import { AGENT_DOT, AGENT_NAMES } from "./names";
+import { AGENT_DOT } from "./names";
 import { chat, useChat } from "./state";
 
 const UNAVAILABLE = { missing: "Not installed", "signed-out": "Signed out", broken: "Not working" };
@@ -16,11 +16,11 @@ function AgentModels({ agent }: { agent: AgentId }) {
     <DropdownMenu.Group>
       <DropdownMenu.Label className="flex items-center gap-2 px-2.5 pt-2 pb-1 text-secondary text-xs">
         <span className={clsx("size-2 rounded-full", AGENT_DOT[agent])} />
-        {AGENT_NAMES[agent]}
+        {AGENTS[agent].name}
         {state && state.kind !== "ready" && <span className="ml-auto text-tertiary">{UNAVAILABLE[state.kind]}</span>}
       </DropdownMenu.Label>
       {state?.kind === "ready" ? (
-        state.models.map((model) => (
+        state.models?.map((model) => (
           <DropdownMenu.Item
             key={model.id}
             onSelect={() => chat.choose(agent, model.id)}
@@ -35,7 +35,7 @@ function AgentModels({ agent }: { agent: AgentId }) {
           onSelect={() => chat.select(agent)}
           className="rounded-lg px-2.5 py-1.5 text-secondary outline-none data-highlighted:bg-hover"
         >
-          {state ? `Set up ${AGENT_NAMES[agent]}` : "Checking…"}
+          {state ? `Set up ${AGENTS[agent].name}` : "Checking…"}
         </DropdownMenu.Item>
       )}
     </DropdownMenu.Group>
@@ -55,7 +55,7 @@ export function AgentPicker() {
         className="flex h-7 min-w-0 items-center gap-2 rounded-md px-2 text-secondary hover:bg-hover hover:text-primary data-[state=open]:bg-hover"
       >
         <span className={clsx("size-2 shrink-0 rounded-full", AGENT_DOT[agent])} />
-        <span className="shrink-0">{AGENT_NAMES[agent]}</span>
+        <span className="shrink-0">{AGENTS[agent].name}</span>
         {model && <span className="truncate text-tertiary">{model.label}</span>}
         <ChevronDown size={13} strokeWidth={1.75} className="shrink-0 text-tertiary" />
       </DropdownMenu.Trigger>

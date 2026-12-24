@@ -1,3 +1,4 @@
+import { AGENTS } from "@shared/agent";
 import type { AgentMessage, UserMessage } from "@shared/chat";
 import clsx from "clsx";
 import { ArrowDown, Check, Copy, Pencil, RotateCcw } from "lucide-react";
@@ -9,7 +10,6 @@ import { AttachmentChip } from "./AttachmentChip";
 import { SentContext } from "./ContextChip";
 import { EditCard } from "./EditCard";
 import { ImageResult } from "./ImageResult";
-import { AGENT_NAMES } from "./names";
 import { groupSteps, StepRow } from "./Steps";
 import { chat, useChat } from "./state";
 
@@ -132,7 +132,7 @@ const AgentReply = memo(function AgentReply({ message, conversationId }: { messa
   const last = parts.at(-1);
   const waiting = status.kind === "running" && last?.type !== "text" && !(last?.type === "step" && last.status === "running");
   return (
-    <article aria-label={AGENT_NAMES[message.agent]} aria-busy={status.kind === "running"} className="group flex flex-col gap-2.5">
+    <article aria-label={AGENTS[message.agent].name} aria-busy={status.kind === "running"} className="group flex flex-col gap-2.5">
       {groupSteps(parts).map((part) => {
         if (Array.isArray(part)) return <StepRow key={part[0]?.id} steps={part} />;
         if (part.type === "text")

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { copyFile, readFile } from "node:fs/promises";
 import { extname } from "node:path";
-import type { AgentEvent } from "@shared/agent";
+import { AGENT_IDS, AGENTS, type AgentEvent } from "@shared/agent";
 import type { Attachment, ChatEvent, ChatTurn, ContextRequest, Conversation, MessageContext } from "@shared/chat";
 import { documentInFront, type EditorDocument } from "@shared/editor";
 import { type BrowserWindow, dialog, ipcMain } from "electron";
@@ -37,7 +37,8 @@ export function serveChat(window: BrowserWindow, bridge: EditorBridge, desk: Des
   const tools = (path: string) => {
     const turn = current?.toolPath === path ? current : undefined;
     const shared = [...editorTools(bridge, turn), ...projectTools(bridge, turn, project)];
-    return path.startsWith("/claude/") ? [...shared, codexOffer(turn)] : shared;
+    const agent = AGENT_IDS.find((id) => path.startsWith(`/${id}/`));
+    return agent && !AGENTS[agent].createsImages ? [...shared, codexOffer(turn)] : shared;
   };
   const agents = new Agents(startToolServer(tools));
   serveConversationFiles();

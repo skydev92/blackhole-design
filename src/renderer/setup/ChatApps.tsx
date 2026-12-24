@@ -1,4 +1,4 @@
-import type { AgentId } from "@shared/agent";
+import { AGENTS, type ChatAppId } from "@shared/agent";
 import type { ChatAppState } from "@shared/outside";
 import clsx from "clsx";
 import { useEffect, useState } from "react";
@@ -6,11 +6,6 @@ import { readableError } from "../chat/errors";
 import { AGENT_DOT } from "../chat/names";
 import { useChat } from "../chat/state";
 import { ActionButton } from "../ui/ActionButton";
-
-const APPS: Record<AgentId, { name: string; command: string }> = {
-  codex: { name: "Codex", command: "codex" },
-  claude: { name: "Claude Code", command: "claude" },
-};
 
 const SETUP: Record<ChatAppState["setup"], string> = {
   none: "Not connected",
@@ -28,7 +23,7 @@ function ChatApp({ agent, setup, asks, onChange }: ChatAppState & { onChange: Ch
   const isMissing = useChat(({ agents }) => agents[agent]?.kind === "missing");
   const [doing, setDoing] = useState("");
   const [problem, setProblem] = useState("");
-  const { name, command } = APPS[agent];
+  const { name } = AGENTS[agent];
   const { [setup]: connectLabel } = CONNECT;
   const removeLabel = setup === "left" ? "Remove" : "Disconnect";
   const change = async (label: string, work: Promise<ChatAppState[]>) => {
@@ -45,7 +40,7 @@ function ChatApp({ agent, setup, asks, onChange }: ChatAppState & { onChange: Ch
         <div className="min-w-0 flex-1">
           <p className="font-medium">{name}</p>
           <p role="status" className="text-pretty text-secondary text-xs">
-            {doing || (setup === "none" && isMissing ? `Needs the ${command} command on this computer` : SETUP[setup])}
+            {doing || (setup === "none" && isMissing ? `Needs the ${agent} command on this computer` : SETUP[setup])}
           </p>
         </div>
         {connectLabel && !isMissing && (
@@ -105,7 +100,7 @@ export function ChatApps() {
   useEffect(() => {
     void window.chatApps.list().then(setApps);
   }, []);
-  const save = (agent: AgentId) => {
+  const save = (agent: ChatAppId) => {
     setProblem("");
     follow(window.chatApps.saveZip(agent)).catch((error) => setProblem(readableError(error)));
   };
@@ -135,7 +130,7 @@ export function ChatApps() {
         <p className="w-full text-secondary text-xs">Or set it up by hand:</p>
         {apps.map(({ agent }) => (
           <ActionButton key={agent} onClick={() => save(agent)}>
-            ZIP for {APPS[agent].name}
+            ZIP for {AGENTS[agent].name}
           </ActionButton>
         ))}
       </div>

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { basename, join, relative } from "node:path";
-import type { AgentId } from "@shared/agent";
+import { AGENTS, type ChatAppId } from "@shared/agent";
 import type { AgentEdit } from "@shared/chat";
 import { documentInFront, type EditorDocument, type OpenDocument } from "@shared/editor";
 import { type Did, OUTSIDE_PICTURES, type OutsideWork } from "@shared/outside";
@@ -15,8 +15,6 @@ import { chatApps, isWithin, rememberFolder } from "./access";
 import { type Agree, CallFiles } from "./files";
 import type { Questions } from "./questions";
 import { OwnSteps } from "./steps";
-
-export const AGENT_NAMES: Record<AgentId, string> = { claude: "Claude Code", codex: "Codex" };
 
 const WAITING =
   "The person has not answered yet. Tell them that Blackhole Design is asking for permission in its window, and call the tool again when they say that they answered.";
@@ -36,7 +34,7 @@ export class Grant {
   private allowed = false;
 
   constructor(
-    readonly agent: AgentId,
+    readonly agent: ChatAppId,
     readonly folder: string | undefined,
   ) {}
 
@@ -98,7 +96,7 @@ export type Surroundings = {
   desk: Desk;
   questions: Questions;
   onChange(): void;
-  onResult(agent: AgentId, done: Done): void;
+  onResult(agent: ChatAppId, done: Done): void;
   onRenamed(design: string, before: number, after: Pick<EditorDocument, "name" | "revision">): void;
 };
 
@@ -131,7 +129,7 @@ export class OutsideSession implements Worker {
     readonly grant: Grant,
     private readonly around: Surroundings,
   ) {
-    this.name = AGENT_NAMES[grant.agent];
+    this.name = AGENTS[grant.agent].name;
   }
 
   get work(): OutsideWork | undefined {

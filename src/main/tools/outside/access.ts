@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { AGENT_IDS, type AgentId } from "@shared/agent";
+import { CHAT_APP_IDS, type ChatAppId } from "@shared/agent";
 import { app } from "electron";
 import { isInside, isNetworkPath, realPath } from "../../files/disk";
 
@@ -9,7 +9,7 @@ export type Access = { editsIn: string[]; stopped: string[]; asks: boolean; edit
 
 export const NEW_ACCESS: Access = { editsIn: [], stopped: [], asks: false };
 
-export type ChatApps = Partial<Record<AgentId, Access>>;
+export type ChatApps = Partial<Record<ChatAppId, Access>>;
 
 export const outsideDir = () => join(app.getPath("userData"), "outside");
 
@@ -30,7 +30,7 @@ export function writePrivate(path: string, value: object) {
 function load(): ChatApps {
   try {
     const raw = JSON.parse(readFileSync(file(), "utf8")) as Record<string, Partial<Record<keyof Access, unknown>> | undefined>;
-    const known = AGENT_IDS.flatMap((id) => {
+    const known = CHAT_APP_IDS.flatMap((id) => {
       const { editsIn, stopped, asks, edition } = raw[id] ?? {};
       if (!raw[id]) return [];
       const access = { editsIn: texts(editsIn), stopped: texts(stopped), asks: asks === true };
@@ -52,13 +52,13 @@ export function saveChatApps(next: ChatApps) {
   current = next;
 }
 
-export function rememberFolder(id: AgentId, folder: string) {
+export function rememberFolder(id: ChatAppId, folder: string) {
   const access = chatApps()[id];
   if (access && !access.editsIn.includes(folder))
     saveChatApps({ ...chatApps(), [id]: { ...access, editsIn: [folder, ...access.editsIn] } });
 }
 
-export function rememberStopped(id: AgentId, session: string, isStopped: boolean) {
+export function rememberStopped(id: ChatAppId, session: string, isStopped: boolean) {
   const access = chatApps()[id];
   if (!access || access.stopped.includes(session) === isStopped) return;
   const others = access.stopped.filter((known) => known !== session);

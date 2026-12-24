@@ -1,15 +1,15 @@
 import { type ChildProcessWithoutNullStreams, execFile, spawn } from "node:child_process";
-import { existsSync, mkdirSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { promisify } from "node:util";
 import type { AgentId } from "@shared/agent";
 import { app } from "electron";
+import { PROGRAMS } from "./programs";
 
 const run = promisify(execFile);
 const windows = process.platform === "win32";
-const COMMANDS: Record<AgentId, string> = { codex: "codex", claude: "claude" };
 
 export type Launch = { file: string; args: string[]; env: NodeJS.ProcessEnv };
 
@@ -40,23 +40,19 @@ async function readSearchPath() {
 function windowsExecutable(agent: AgentId, shim: string) {
   const folder = dirname(shim);
   const modules = basename(folder) === ".bin" ? dirname(folder) : join(folder, "node_modules");
-  if (agent === "claude") return join(modules, "@anthropic-ai", "claude-code", "bin", "claude.exe");
-  const root = join(modules, "@openai", "codex");
-  if (!existsSync(root)) return "";
-  const [arch, triple] = process.arch === "arm64" ? ["arm64", "aarch64-pc-windows-msvc"] : ["x64", "x86_64-pc-windows-msvc"];
-  const places = [join(realpathSync(root), "node_modules"), modules];
-  return places.map((place) => join(place, "@openai", `codex-win32-${arch}`, "vendor", triple, "bin", "codex.exe")).find(existsSync) ?? "";
+  return PROGRAMS[agent].inNodeModules?.(modules) ?? "";
 }
 
 export async function findAgent(agent: AgentId): Promise<Launch | undefined> {
   searchPath ??= readSearchPath();
   const path = await searchPath;
   const env = { ...process.env, PATH: path };
+  const { command } = PROGRAMS[agent];
   for (const dir of path.split(delimiter)) {
-    const plain = join(dir, COMMANDS[agent] + (windows ? ".exe" : ""));
+    const plain = join(dir, command + (windows ? ".exe" : ""));
     if (existsSync(plain)) return { file: plain, args: [], env };
-    if (windows && existsSync(join(dir, `${COMMANDS[agent]}.cmd`))) {
-      const file = windowsExecutable(agent, join(dir, `${COMMANDS[agent]}.cmd`));
+    if (windows && existsSync(join(dir, `${command}.cmd`))) {
+      const file = windowsExecutable(agent, join(dir, `${command}.cmd`));
       if (file && existsSync(file)) return { file, args: [], env };
     }
   }

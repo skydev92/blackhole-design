@@ -1,10 +1,20 @@
 export const AGENT_IDS = ["codex", "claude"] as const;
 export type AgentId = (typeof AGENT_IDS)[number];
 
+export const CHAT_APP_IDS = ["codex", "claude"] as const satisfies readonly AgentId[];
+export type ChatAppId = (typeof CHAT_APP_IDS)[number];
+
+type About = { name: string; mark: string; ability: string; note?: string; createsImages: boolean; readsPdf: boolean };
+
+export const AGENTS: Record<AgentId, About> = {
+  codex: { name: "Codex", mark: "Cx", ability: "Edits your design and creates new images", createsImages: true, readsPdf: false },
+  claude: { name: "Claude Code", mark: "Cl", ability: "Edits your design with the editor's tools", createsImages: false, readsPdf: true },
+};
+
 export type AgentModel = { id: string; label: string; isDefault: boolean };
 
 export type AgentState =
-  | { kind: "ready"; version: string; models: AgentModel[] }
+  | { kind: "ready"; version: string; models: AgentModel[] | undefined }
   | { kind: "missing" }
   | { kind: "signed-out"; version: string }
   | { kind: "broken"; message: string };

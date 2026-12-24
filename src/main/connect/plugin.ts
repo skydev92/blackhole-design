@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
-import type { AgentId } from "@shared/agent";
+import type { ChatAppId } from "@shared/agent";
 import type { EditorCommand } from "@shared/editor";
 import { app } from "electron";
 import { outsideDir } from "../tools/outside/access";
@@ -112,7 +112,7 @@ async function zip(inside: string, file: string) {
   });
 }
 
-const BY_HAND: Record<AgentId, (helper: string) => string> = {
+const BY_HAND: Record<ChatAppId, (helper: string) => string> = {
   claude: (helper) => `Claude Code, for one chat:
 
     claude --plugin-dir "${PLUGIN}.zip"
@@ -125,7 +125,7 @@ Claude Code, for all chats, without the skills. It then asks before each new too
     codex mcp add ${PLUGIN} -- "${helper}" codex`,
 };
 
-const byHand = (agent: AgentId) => `# Set up by hand
+const byHand = (agent: ChatAppId) => `# Set up by hand
 
 The plugin and the skills in this folder work only on this computer, because they name this helper program:
 
@@ -143,7 +143,7 @@ function newFolder(parent: string) {
   }
 }
 
-export async function saveZips(parent: string, agent: AgentId) {
+export async function saveZips(parent: string, agent: ChatAppId) {
   const inside = join(pluginDir(), PLUGIN);
   const folder = newFolder(parent);
   mkdirSync(join(folder, "skills"), { recursive: true });

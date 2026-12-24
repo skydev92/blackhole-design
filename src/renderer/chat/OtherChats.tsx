@@ -1,3 +1,4 @@
+import { AGENTS } from "@shared/agent";
 import { OUTSIDE_PICTURES, type OutsideQuestion, type OutsideResult, type OutsideWork } from "@shared/outside";
 import clsx from "clsx";
 import { X } from "lucide-react";
@@ -5,7 +6,7 @@ import { useOutside } from "../outside-state";
 import { ActionButton } from "../ui/ActionButton";
 import { IconButton } from "../ui/IconButton";
 import { EditCard } from "./EditCard";
-import { AGENT_DOT, AGENT_NAMES } from "./names";
+import { AGENT_DOT } from "./names";
 
 const nameOf = (folder: string) => folder.split(/[\\/]/).findLast(Boolean);
 
@@ -33,7 +34,7 @@ function Question({ id, message, detail }: OutsideQuestion) {
 }
 
 function Work({ id, agent, folder, stopped }: OutsideWork) {
-  const name = AGENT_NAMES[agent];
+  const name = AGENTS[agent].name;
   return (
     <li className="flex min-h-8 items-center gap-2.5 pl-1">
       <span className={clsx("size-2 shrink-0 rounded-full", AGENT_DOT[agent], !stopped && "animate-pulse")} />
@@ -66,7 +67,7 @@ function Result({ id, agent, ...result }: OutsideResult) {
       <div className="flex items-center gap-2.5 pl-1">
         <span className={clsx("size-2 shrink-0 rounded-full", AGENT_DOT[agent])} />
         <p className="min-w-0 flex-1 truncate" title={names.join("\n") || undefined}>
-          <span className="font-medium">{AGENT_NAMES[agent]}</span>
+          <span className="font-medium">{AGENTS[agent].name}</span>
           <span className="text-secondary">{what}</span>
         </p>
         <IconButton label="Close this result" icon={X} onClick={() => window.chatApps.dismiss(id)} />

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { extname } from "node:path";
-import type { AgentInput } from "@shared/agent";
+import { AGENTS, type AgentInput } from "@shared/agent";
 import { type Attachment, type ChatTurn, MAX_FILE_BYTES } from "@shared/chat";
 import type { EditorBridge } from "../editor/bridge";
 import { conversationFile, saveFile } from "./store";
@@ -81,7 +81,7 @@ export async function composeInput(turn: ChatTurn): Promise<AgentInput> {
   const texts = await Promise.all(
     of("text").map(async ({ name, file }) => `<file name=${JSON.stringify(name)}>\n${await readFile(path(file), "utf8")}\n</file>`),
   );
-  const sendsPages = turn.agent === "codex";
+  const sendsPages = !AGENTS[turn.agent].readsPdf;
   const images = [...of("image"), ...(sendsPages ? of("pdf") : [])].flatMap(({ agentFiles }) => agentFiles.map(path));
   const names = attachments.map(({ name }) => JSON.stringify(name)).join(", ");
   const context = turn.context;
