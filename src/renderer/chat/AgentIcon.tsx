@@ -2,9 +2,10 @@ import type { AgentId } from "@shared/agent";
 import clsx from "clsx";
 import claude from "./icons/claude.png";
 import codex from "./icons/codex.png";
+import cursor from "./icons/cursor.png";
 import opencode from "./icons/opencode.svg";
 
-const ICONS: Record<AgentId, string> = { codex, claude, opencode };
+const ICONS: Record<AgentId, string> = { codex, claude, cursor, opencode };
 
 export function AgentIcon({ agent, small, working }: { agent: AgentId; small?: boolean; working?: boolean }) {
   return (

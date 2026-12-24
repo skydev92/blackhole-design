@@ -1,4 +1,4 @@
-export const AGENT_IDS = ["codex", "claude", "opencode"] as const;
+export const AGENT_IDS = ["codex", "claude", "cursor", "opencode"] as const;
 export type AgentId = (typeof AGENT_IDS)[number];
 
 export const CHAT_APP_IDS = ["codex", "claude"] as const satisfies readonly AgentId[];
@@ -9,6 +9,7 @@ type About = { name: string; ability: string; note?: string; createsImages: bool
 export const AGENTS: Record<AgentId, About> = {
   codex: { name: "Codex", ability: "Edits your design and creates new images", createsImages: true, readsPdf: false },
   claude: { name: "Claude Code", ability: "Edits your design with the editor's tools", createsImages: false, readsPdf: true },
+  cursor: { name: "Cursor", ability: "Edits with any model in your Cursor plan", createsImages: false, readsPdf: false },
   opencode: {
     name: "OpenCode",
     ability: "Edits with free models or your provider",

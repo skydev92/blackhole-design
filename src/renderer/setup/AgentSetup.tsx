@@ -108,7 +108,11 @@ export function AgentList() {
     list.current?.children[installed.length]?.querySelector("button")?.focus();
   };
   return (
-    <ul ref={list} className="divide-y divide-line rounded-xl border border-line bg-surface">
+    <ul
+      ref={list}
+      onFocus={folded ? undefined : () => setAll(true)}
+      className="divide-y divide-line rounded-xl border border-line bg-surface"
+    >
       {(folded ? installed : order).map((agent) => (
         <AgentRow key={agent} agent={agent} />
       ))}

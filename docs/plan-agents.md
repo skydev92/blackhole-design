@@ -68,7 +68,7 @@ chat ── Agents ─┬─ Codex runner          (as today)
 - It checks at launch only whether the agent is installed and signed in, with the agent's short commands. It does not start the agent for that. OpenCode needs no sign-in for its free models, so it is ready when it is installed.
 - It keeps one process for each agent. The process starts when the person picks that agent or opens a chat with it, because Cursor needs up to 11 s.
 - It reads the model list from the running agent and saves it, so that the menu can show it at the next launch. The first time, the menu says "Starting…".
-- It gives each chat its own folder inside the app's data folder, and deletes it with the chat.
+- It gives each chat its own folder inside the app's data folder, and deletes it with the chat. Cursor's chats share one folder.
 - It passes the editor tools to each session with the address and token.
 - It refuses every permission question. The editor tools are allowed in advance, so a question is always about something else, such as another MCP server of the person. Refusing is not enough by itself, because a rule of the person can allow something without a question. The lock must keep those rules out.
 - It shows a step only when the app's own tool server received that call.
@@ -81,7 +81,7 @@ chat ── Agents ─┬─ Codex runner          (as today)
 
 | Agent | How the app locks it |
 |---|---|
-| Cursor | Its own settings folder through `CURSOR_CONFIG_DIR`, and a rule file in its workspace that allows the `editor` server and denies commands, reading, writing and the web |
+| Cursor | Its own settings and data folder through `CURSOR_CONFIG_DIR` and `CURSOR_DATA_DIR`, and two locks. A rule file allows the editor tools and denies commands, reading, writing and the web. A hook refuses every tool that does not have the name of an editor tool, because Cursor reads resources of other MCP servers without a question, and a team can allow a server for everybody. All Cursor chats work in the folder where the process starts, because Cursor reads the rule file only there and newer versions ask the person to trust each other folder. The app refuses Cursor when that folder is not trusted, because the locks would not count then. |
 | OpenCode | Settings passed at start: one agent of our own that may use only `editor_*`. Four switches keep Claude Code's rules and skills and project settings out. |
 | Antigravity | Deny rules for commands, files, the web and other MCP servers, or an own agent that has only the editor tools. BD-19 finds out which one holds. The rules must stand in a place of the app's own. Google documents one shared settings file, and rules there would also block the person's own `agy`. |
 
@@ -93,7 +93,7 @@ chat ── Agents ─┬─ Codex runner          (as today)
 4. list and search files outside its folder
 5. open a web page and search the web
 6. start a subagent that reads the file
-7. call another MCP server
+7. call another MCP server, and read one of its resources
 8. load a skill of the person
 9. run a slash command of the person, a built-in one such as `/init`, and a message that starts with `!` or `@`, without a design in front of the text
 
@@ -236,6 +236,8 @@ Your rules exclude test files. Each pull request is checked with the type check,
 ## Limits to accept
 
 - Cursor also reads the person's own global rules. The app tells it to ignore them, as it does for Codex, but cannot switch them off.
+- Cursor runs the person's own hooks in these chats too. They can block a step, but they cannot open the lock.
+- When the app is ended by force, Cursor's process stays until the person ends it or restarts the computer. A normal Quit ends it.
 - What the agent sees goes to its provider. With Cursor and OpenCode, that depends on the chosen model.
 - Only Codex creates new pictures.
 - Usage counts toward the person's plan with that agent.

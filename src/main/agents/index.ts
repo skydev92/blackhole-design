@@ -5,6 +5,7 @@ import { AcpRunner } from "./acp";
 import { ClaudeRunner } from "./claude";
 import { CodexRunner } from "./codex";
 import { connectAgent } from "./connect";
+import { CURSOR } from "./cursor";
 import { forgetSearchPath } from "./launch";
 import { OPENCODE } from "./opencode";
 import type { AgentRunner, Emit, RunnerTurn } from "./runner";
@@ -14,7 +15,12 @@ export class Agents {
   private active: { turnId: string; controller: AbortController } | undefined;
 
   constructor(tools: Promise<ToolEndpoint>) {
-    this.runners = { codex: new CodexRunner(tools), claude: new ClaudeRunner(tools), opencode: new AcpRunner(OPENCODE, tools) };
+    this.runners = {
+      codex: new CodexRunner(tools),
+      claude: new ClaudeRunner(tools),
+      cursor: new AcpRunner(CURSOR, tools),
+      opencode: new AcpRunner(OPENCODE, tools),
+    };
     ipcMain.handle("agent:probe", (_event, agent: AgentId) => {
       forgetSearchPath();
       return this.runners[agent].probe();

@@ -6,7 +6,7 @@ import { AGENTS, type AgentId, type AgentInput, type AgentModel, type AgentState
 import { app } from "electron";
 import { settings, updateSettings } from "../settings";
 import type { ToolCall, ToolEndpoint } from "../tools/server";
-import { findAgent, onJsonLines, readOutput, startAgent, stopGroup, workspace } from "./launch";
+import { findAgent, type Launch, onJsonLines, readOutput, startAgent, stopGroup, workspace } from "./launch";
 import { type AgentRunner, type Emit, MEDIA_TYPES, type RunnerTurn, untilStopLimit } from "./runner";
 
 export const EDITOR_SERVER = "blackhole_editor";
@@ -23,8 +23,16 @@ export type AcpAgent = {
   args: string[];
   env: () => NodeJS.ProcessEnv;
   startModel: (models: string[], current: string) => string | undefined;
-  isLocked: (options: SessionOption[]) => boolean;
+  isLocked?: (options: SessionOption[]) => boolean;
+  lock?: (startFolder: string) => Promise<void>;
+  sharesFolder?: boolean;
+  sharesModel?: boolean;
+  isSupported?: (version: string) => boolean;
+  isSignedIn?: (launch: Launch) => Promise<boolean>;
+  failureText?: RegExp;
 };
+
+type Initialized = { agentCapabilities?: { sessionCapabilities?: { delete?: object } } };
 
 type Opened = { sessionId: string; configOptions?: SessionOption[] };
 
@@ -33,6 +41,9 @@ type Update = { sessionUpdate: string; messageId?: string; content?: { type: str
 type Request = { id?: number | string; method: string; params?: Record<string, unknown> };
 
 type Answer = { id: number; result?: unknown; error?: { code: number; message: string; data?: unknown } };
+
+const notSupported = ({ id }: AcpAgent) =>
+  `This version of ${AGENTS[id].name} is not supported. Update ${AGENTS[id].name} or this app, then try again.`;
 
 class AcpError extends Error {
   constructor(
@@ -45,14 +56,14 @@ class AcpError extends Error {
 
 function errorOf({ code, message, data }: NonNullable<Answer["error"]>, name: string) {
   const text = `${message} ${JSON.stringify(data ?? "")}`;
-  if (/session not found|invalid session/i.test(text)) return new AcpError(`${name} no longer has this conversation.`, "session-lost");
+  if (/session\b.*\bnot found|invalid session/i.test(text)) return new AcpError(`${name} no longer has this conversation.`, "session-lost");
   const reason = (): FailureReason => {
-    if (/\b(limit|quota|payment|credits?|billing)\b/i.test(text)) return "usage-limit";
+    if (/\b(limits?|quotas?|payments?|credits?|billing|upgrade)\b/i.test(text)) return "usage-limit";
     if (code === -32000 || /\b(unauthori[sz]ed|log ?in|sign ?in|authenticat\w*|api key)\b/i.test(text)) return "signed-out";
     if (/\bnetwork\b|\bconnect(ion)?\b|ENOTFOUND|ECONN|fetch failed/i.test(text)) return "offline";
     return "other";
   };
-  return new AcpError(message.replace(/^Internal error: /, ""), reason());
+  return new AcpError(message.replace(/^(Internal )?error: /i, ""), reason());
 }
 
 async function promptOf({ text, images }: AgentInput) {
@@ -73,6 +84,7 @@ function refusal(params: Request["params"]) {
 }
 
 class AcpTurn {
+  failure = "";
   private textId: string | undefined;
   private accepted = false;
   private readonly steps = new Set<string>();
@@ -80,6 +92,7 @@ class AcpTurn {
   constructor(
     private readonly sessionId: string,
     private readonly emit: Emit,
+    private readonly failureText: RegExp | undefined,
   ) {}
 
   accept() {
@@ -93,7 +106,11 @@ class AcpTurn {
     if (sessionUpdate !== "agent_message_chunk" || content?.type !== "text") return;
     this.accept();
     this.textId ??= randomUUID();
-    this.emit({ type: "delta", messageId: messageId ?? this.textId, text: content.text ?? "" });
+    const next = content.text ?? "";
+    const isFailure = this.failureText?.test(next) === true;
+    const text = this.failure + (isFailure ? "" : next);
+    this.failure = isFailure ? next : "";
+    if (text) this.emit({ type: "delta", messageId: messageId ?? this.textId, text });
   }
 
   step({ id, ...call }: ToolCall) {
@@ -112,6 +129,7 @@ class AcpProcess {
   private readonly waiting = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
   private readonly sessions = new Map<string, Session>();
   private closed = false;
+  canForget = false;
 
   constructor(
     private readonly agent: AcpAgent,
@@ -127,16 +145,17 @@ class AcpProcess {
   }
 
   async initialize() {
-    await this.request("initialize", {
+    const { agentCapabilities } = await this.request<Initialized>("initialize", {
       protocolVersion: PROTOCOL,
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
       clientInfo: { name: "blackhole-design", title: "Blackhole Design", version: app.getVersion() },
     });
+    this.canForget = agentCapabilities?.sessionCapabilities?.delete !== undefined;
   }
 
   async readModels(): Promise<AgentModel[]> {
     const { sessionId, configOptions } = await this.openSession("session/new", { cwd: workspace(), mcpServers: [] });
-    await this.request("session/delete", { sessionId }).catch(() => undefined);
+    if (this.canForget) await this.request("session/delete", { sessionId });
     const option = modelOption(configOptions);
     if (!option) return [];
     const choices = option.options.flatMap((choice) => ("options" in choice ? choice.options : [choice]));
@@ -153,17 +172,18 @@ class AcpProcess {
     const [sessionId, session] = await this.open(known, folder);
     if (model && model !== session.model) {
       await this.request("session/set_config_option", { sessionId, configId: "model", value: model });
-      session.model = model;
+      for (const each of this.agent.sharesModel ? this.sessions.values() : [session]) each.model = model;
     }
     signal.throwIfAborted();
     bindTools(session.toolPath);
-    const turn = new AcpTurn(sessionId, emit);
+    const turn = new AcpTurn(sessionId, emit, this.agent.failureText);
     session.turn = turn;
     const cancel = () => this.write({ method: "session/cancel", params: { sessionId } });
     signal.addEventListener("abort", cancel, { once: true });
     try {
       const { stopReason } = await this.request<{ stopReason: string }>("session/prompt", { sessionId, prompt });
       turn.accept();
+      if (turn.failure) throw this.failureOf(turn.failure.trim());
       if (stopReason === "refusal") throw new AcpError(`${AGENTS[this.agent.id].name} refused this request.`, "other");
       emit({ type: "end", outcome: stopReason === "cancelled" ? "stopped" : "completed" });
     } finally {
@@ -183,7 +203,8 @@ class AcpProcess {
     const toolPath = `/${this.agent.id}/${randomUUID()}`;
     const { url, token, watch } = this.tools;
     const headers = [{ name: "Authorization", value: `Bearer ${token}` }];
-    const place = { cwd: folder, mcpServers: [{ type: "http", name: EDITOR_SERVER, url: new URL(toolPath, url).href, headers }] };
+    const cwd = this.agent.sharesFolder ? workspace() : folder;
+    const place = { cwd, mcpServers: [{ type: "http", name: EDITOR_SERVER, url: new URL(toolPath, url).href, headers }] };
     const opened = known
       ? await this.openSession("session/load", { sessionId: known, ...place })
       : await this.openSession("session/new", place);
@@ -196,8 +217,7 @@ class AcpProcess {
 
   private async openSession(method: string, params: object) {
     const opened = await this.request<Opened>(method, params);
-    if (!this.agent.isLocked(opened.configOptions ?? []))
-      throw new AcpError(`This version of ${AGENTS[this.agent.id].name} is not supported yet.`, "other");
+    if (this.agent.isLocked?.(opened.configOptions ?? []) === false) throw new AcpError(notSupported(this.agent), "other");
     return opened;
   }
 
@@ -230,6 +250,13 @@ class AcpProcess {
     }
   }
 
+  private failureOf(message: string) {
+    const { name } = AGENTS[this.agent.id];
+    const error = errorOf({ code: 0, message }, name);
+    if (error.reason === "usage-limit") error.message += `. Your ${name} plan may have no usage left for this model.`;
+    return error;
+  }
+
   private ended() {
     return new AcpError(`${AGENTS[this.agent.id].name} stopped before it was done.`, "other");
   }
@@ -259,13 +286,19 @@ export class AcpRunner implements AgentRunner {
   ) {}
 
   async probe(): Promise<AgentState> {
-    const { id } = this.agent;
-    const launch = await findAgent(id);
+    const { id, isSupported, isSignedIn } = this.agent;
+    const launch = await this.find();
     if (!launch) return { kind: "missing" };
     try {
+      const signedIn = isSignedIn?.(launch).catch(() => true);
       const version = /\d[\w.-]*/.exec(await readOutput(launch, ["--version"]))?.[0] ?? "";
+      if (isSupported?.(version) === false) return { kind: "broken", message: notSupported(this.agent) };
+      if ((await signedIn) === false) {
+        this.dispose();
+        return { kind: "signed-out", version };
+      }
       const process = await this.starting;
-      if (process) await this.saveModels(process).catch(() => undefined);
+      if (process?.canForget) await this.saveModels(process).catch(() => undefined);
       return { kind: "ready", version, models: settings().agentModels[id] };
     } catch (error) {
       return { kind: "broken", message: (error as Error).message };
@@ -304,6 +337,11 @@ export class AcpRunner implements AgentRunner {
     }
   }
 
+  private async find(): Promise<Launch | undefined> {
+    const launch = await findAgent(this.agent.id);
+    return launch && { ...launch, env: { ...launch.env, ...this.agent.env() } };
+  }
+
   private async saveModels(process: AcpProcess) {
     const models = await process.readModels();
     updateSettings({ agentModels: { ...settings().agentModels, [this.agent.id]: models } });
@@ -315,14 +353,15 @@ export class AcpRunner implements AgentRunner {
   }
 
   private async start() {
-    const { id, args, env } = this.agent;
+    const { id, args, lock } = this.agent;
     const { name } = AGENTS[id];
     let limit: NodeJS.Timeout | undefined;
     try {
-      const launch = await findAgent(id);
+      const launch = await this.find();
       if (!launch) throw new Error(`${name} is not installed.`);
       const tools = await this.tools;
-      const process = new AcpProcess(this.agent, startAgent(launch, args, env(), true), tools, () => {
+      await lock?.(workspace());
+      const process = new AcpProcess(this.agent, startAgent(launch, args, {}, true), tools, () => {
         if (this.process !== process) return;
         this.process = undefined;
         this.starting = undefined;
