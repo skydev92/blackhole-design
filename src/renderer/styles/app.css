@@ -33,6 +33,7 @@
   --color-done: var(--status-done-text);
   --color-claude: var(--agent-claude);
   --color-codex: var(--agent-codex);
+  --color-opencode: var(--agent-opencode);
 }
 
 @layer base {

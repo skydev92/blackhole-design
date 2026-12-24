@@ -267,9 +267,9 @@ export class CodexRunner implements AgentRunner {
         "model/list",
         {},
       );
-      const models: AgentModel[] = data
-        .filter((model) => !model.hidden)
-        .map((model) => ({ id: model.model, label: model.displayName, isDefault: model.isDefault }));
+      const shown = data.filter(({ hidden }) => !hidden);
+      const start = shown.find(({ isDefault }) => isDefault) ?? shown[0];
+      const models: AgentModel[] = shown.map((model) => ({ id: model.model, label: model.displayName, isDefault: model === start }));
       return { kind: "ready", version, models };
     } catch (error) {
       return { kind: "broken", message: (error as Error).message };

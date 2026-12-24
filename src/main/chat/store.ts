@@ -1,5 +1,6 @@
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
+import type { AgentId } from "@shared/agent";
 import type { Conversation, ConversationSummary } from "@shared/chat";
 import { app, protocol } from "electron";
 
@@ -20,6 +21,8 @@ export function conversationDir(id: string) {
 }
 
 export const conversationFile = (id: string, file: string) => join(conversationDir(id), "files", basename(file));
+
+export const agentFolder = (id: string, agent: AgentId) => join(conversationDir(id), agent);
 
 export async function saveFile(id: string, file: string, bytes: Uint8Array) {
   await mkdir(join(conversationDir(id), "files"), { recursive: true });

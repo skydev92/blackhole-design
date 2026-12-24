@@ -25,4 +25,5 @@ export const PROGRAMS: Record<AgentId, Program> = {
     signIn: "auth login",
     inNodeModules: (modules) => join(modules, "@anthropic-ai", "claude-code", "bin", "claude.exe"),
   },
+  opencode: { command: "opencode", installPage: "https://opencode.ai/docs/", signIn: "--standalone auth login" },
 };

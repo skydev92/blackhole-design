@@ -2,12 +2,27 @@ import type { AgentEvent, AgentInput, AgentState } from "@shared/agent";
 
 export type Emit = (event: AgentEvent) => void;
 
-export type RunnerTurn = { sessionId: string | undefined; model: string | undefined; input: AgentInput; bindTools: (path: string) => void };
+export type RunnerTurn = {
+  sessionId: string | undefined;
+  model: string | undefined;
+  folder: string;
+  input: AgentInput;
+  bindTools: (path: string) => void;
+};
 
 export type AgentRunner = {
   probe(): Promise<AgentState>;
+  prepare?(): Promise<AgentState>;
   run(turn: RunnerTurn, emit: Emit, signal: AbortSignal): Promise<void>;
   dispose(): void;
+};
+
+export const MEDIA_TYPES: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
 };
 
 const STOP_LIMIT_MS = 5000;

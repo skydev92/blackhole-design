@@ -19,8 +19,8 @@ function AgentModels({ agent }: { agent: AgentId }) {
         {AGENTS[agent].name}
         {state && state.kind !== "ready" && <span className="ml-auto text-tertiary">{UNAVAILABLE[state.kind]}</span>}
       </DropdownMenu.Label>
-      {state?.kind === "ready" ? (
-        state.models?.map((model) => (
+      {state?.kind === "ready" && state.models ? (
+        state.models.map((model) => (
           <DropdownMenu.Item
             key={model.id}
             onSelect={() => chat.choose(agent, model.id)}
@@ -35,7 +35,7 @@ function AgentModels({ agent }: { agent: AgentId }) {
           onSelect={() => chat.select(agent)}
           className="rounded-lg px-2.5 py-1.5 text-secondary outline-none data-highlighted:bg-hover"
         >
-          {state ? `Set up ${AGENTS[agent].name}` : "Checking…"}
+          {!state ? "Checking…" : `${state.kind === "ready" ? "Start" : "Set up"} ${AGENTS[agent].name}`}
         </DropdownMenu.Item>
       )}
     </DropdownMenu.Group>

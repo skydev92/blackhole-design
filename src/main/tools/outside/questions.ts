@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { AgentId } from "@shared/agent";
+import type { ChatAppId } from "@shared/agent";
 import type { OutsideQuestion } from "@shared/outside";
 
 type Open = OutsideQuestion & { subject: string; settle: (allowed: boolean) => void };
@@ -33,7 +33,7 @@ export class Questions {
     });
   }
 
-  allow(agent: AgentId) {
+  allow(agent: ChatAppId) {
     for (const question of this.open.filter((other) => other.agent === agent)) question.settle(true);
   }
 

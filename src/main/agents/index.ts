@@ -1,10 +1,12 @@
 import type { AgentId, AgentTurn, SetupStep } from "@shared/agent";
 import { ipcMain } from "electron";
 import type { ToolEndpoint } from "../tools/server";
+import { AcpRunner } from "./acp";
 import { ClaudeRunner } from "./claude";
 import { CodexRunner } from "./codex";
 import { connectAgent } from "./connect";
 import { forgetSearchPath } from "./launch";
+import { OPENCODE } from "./opencode";
 import type { AgentRunner, Emit, RunnerTurn } from "./runner";
 
 export class Agents {
@@ -12,11 +14,12 @@ export class Agents {
   private active: { turnId: string; controller: AbortController } | undefined;
 
   constructor(tools: Promise<ToolEndpoint>) {
-    this.runners = { codex: new CodexRunner(tools), claude: new ClaudeRunner(tools) };
+    this.runners = { codex: new CodexRunner(tools), claude: new ClaudeRunner(tools), opencode: new AcpRunner(OPENCODE, tools) };
     ipcMain.handle("agent:probe", (_event, agent: AgentId) => {
       forgetSearchPath();
       return this.runners[agent].probe();
     });
+    ipcMain.handle("agent:prepare", (_event, agent: AgentId) => this.runners[agent].prepare?.());
     ipcMain.handle("agent:connect", (_event, agent: AgentId, step: SetupStep) => connectAgent(agent, step));
   }
 

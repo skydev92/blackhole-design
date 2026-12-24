@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { CHAT_APP_IDS, type ChatAppId } from "@shared/agent";
+import { AGENT_IDS, type AgentId, type AgentModel, CHAT_APP_IDS, type ChatAppId } from "@shared/agent";
 import { CHAT_WIDTH, type Layout, type Preferences, type Theme } from "@shared/shell";
 import { app } from "electron";
 
@@ -11,6 +11,7 @@ export type Settings = Preferences & {
   libraries: string[];
   projects: string[];
   pluginsLeft: ChatAppId[];
+  agentModels: Partial<Record<AgentId, AgentModel[]>>;
 };
 
 const THEMES: Theme[] = ["system", "light", "dark"];
@@ -24,6 +25,7 @@ const defaults: Settings = {
   libraries: [],
   projects: [],
   pluginsLeft: [],
+  agentModels: {},
 };
 
 const file = () => join(app.getPath("userData"), "settings.json");
@@ -43,6 +45,17 @@ export function parsePreferences(value: unknown): Partial<Preferences> {
 
 const paths = (value: unknown) => (Array.isArray(value) ? value.filter((path): path is string => typeof path === "string") : []);
 
+const isModel = (value: unknown): value is AgentModel => {
+  const { id, label, isDefault } = (value ?? {}) as Partial<AgentModel>;
+  return typeof id === "string" && typeof label === "string" && typeof isDefault === "boolean";
+};
+
+function parseModels(value: unknown): Settings["agentModels"] {
+  const raw = (value ?? {}) as Record<string, unknown>;
+  const known = AGENT_IDS.map((id) => [id, raw[id]] as const).filter(([, models]) => Array.isArray(models) && models.every(isModel));
+  return Object.fromEntries(known);
+}
+
 function load(): Settings {
   try {
     const raw = JSON.parse(readFileSync(file(), "utf8"));
@@ -55,6 +68,7 @@ function load(): Settings {
       libraries: paths(raw.libraries),
       projects: paths(raw.projects),
       pluginsLeft: CHAT_APP_IDS.filter((id) => paths(raw.pluginsLeft).includes(id)),
+      agentModels: parseModels(raw.agentModels),
     };
   } catch {
     return defaults;

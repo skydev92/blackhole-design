@@ -1,4 +1,4 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { app } from "electron";
@@ -13,7 +13,9 @@ export type Tool = {
   run(input: Record<string, unknown>): Promise<ToolContent[]>;
 };
 
-export type ToolEndpoint = { url: string; token: string };
+export type ToolCall = { id: string; tool: string; input: unknown; status: "running" | "done" | "failed" };
+
+export type ToolEndpoint = { url: string; token: string; watch: (path: string, listener: (call: ToolCall) => void) => void };
 
 type Request = { id?: number | string; method: string; params?: Record<string, unknown> };
 
@@ -72,7 +74,7 @@ export async function callTool(tools: Tool[], params: { name?: unknown; argument
   }
 }
 
-async function answer(tools: Tool[], { method, params = {} }: Request) {
+async function answer(tools: Tool[], { method, params = {} }: Request, report: (call: ToolCall) => void = () => undefined) {
   if (method === "initialize")
     return {
       protocolVersion: params.protocolVersion ?? PROTOCOL,
@@ -81,25 +83,33 @@ async function answer(tools: Tool[], { method, params = {} }: Request) {
     };
   if (method === "ping") return {};
   if (method === "tools/list") return { tools: tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) };
-  if (method === "tools/call") return callTool(tools, params);
+  if (method === "tools/call") {
+    const call = { id: randomUUID(), tool: String(params.name), input: params.arguments ?? {} };
+    report({ ...call, status: "running" });
+    const result = await callTool(tools, params);
+    report({ ...call, status: "isError" in result ? "failed" : "done" });
+    return result;
+  }
   return undefined;
 }
 
 export async function startToolServer(toolsFor: (path: string) => Tool[]): Promise<ToolEndpoint> {
   const token = newToken();
+  const listeners = new Map<string, (call: ToolCall) => void>();
   const { port } = await listen(async (request, response) => {
     if (!carries(request, token)) return reply(response, 401);
     if (request.method !== "POST") return reply(response, 405);
-    const tools = toolsFor(request.url ?? "/");
+    const path = request.url ?? "/";
+    const tools = toolsFor(path);
     try {
       const message = (await readJson(request)) as Request;
       if (message.id === undefined) return reply(response, 202);
-      const result = await answer(tools, message);
+      const result = await answer(tools, message, listeners.get(path));
       const outcome = result ? { result } : { error: { code: -32601, message: "Method not found" } };
       reply(response, 200, { jsonrpc: "2.0", id: message.id, ...outcome });
     } catch {
       reply(response, 400);
     }
   });
-  return { url: `http://127.0.0.1:${port}/`, token };
+  return { url: `http://127.0.0.1:${port}/`, token, watch: (path, listener) => listeners.set(path, listener) };
 }

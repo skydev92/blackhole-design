@@ -16,6 +16,7 @@ import { startToolServer } from "../tools/server";
 import { attach, attachedImages, composeInput } from "./attachments";
 import { captureContext, settle } from "./context";
 import {
+  agentFolder,
   conversationFile,
   listConversations,
   loadConversation,
@@ -77,7 +78,8 @@ export function serveChat(window: BrowserWindow, bridge: EditorBridge, desk: Des
     const bindTools = (path: string) => {
       edits.toolPath = path;
     };
-    await agents.run({ turnId, agent, sessionId, model, input: composeInput(turn), bindTools }, (event) => {
+    const folder = agentFolder(turn.conversationId, agent);
+    await agents.run({ turnId, agent, sessionId, model, folder, input: composeInput(turn), bindTools }, (event) => {
       if (event.type === "image") {
         const name = `created-${created.size + 1}`;
         created.set(name, event.imageId);

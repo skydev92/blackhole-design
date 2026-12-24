@@ -35,6 +35,7 @@
   --diff-remove-text: #b02a1f;
   --agent-claude: #d9773f;
   --agent-codex: #1f9d8b;
+  --agent-opencode: #c9548f;
   --overlay-scrim: #0a0a0a4d;
   --text-on-accent: #ffffff;
   --border-field: #86867f;
@@ -80,6 +81,7 @@
   --diff-remove-text: #ff9c91;
   --agent-claude: #d9773f;
   --agent-codex: #1f9d8b;
+  --agent-opencode: #c9548f;
   --overlay-scrim: #00000099;
   --text-on-accent: #ffffff;
   --border-field: #717171;

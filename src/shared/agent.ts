@@ -1,4 +1,4 @@
-export const AGENT_IDS = ["codex", "claude"] as const;
+export const AGENT_IDS = ["codex", "claude", "opencode"] as const;
 export type AgentId = (typeof AGENT_IDS)[number];
 
 export const CHAT_APP_IDS = ["codex", "claude"] as const satisfies readonly AgentId[];
@@ -9,6 +9,14 @@ type About = { name: string; mark: string; ability: string; note?: string; creat
 export const AGENTS: Record<AgentId, About> = {
   codex: { name: "Codex", mark: "Cx", ability: "Edits your design and creates new images", createsImages: true, readsPdf: false },
   claude: { name: "Claude Code", mark: "Cl", ability: "Edits your design with the editor's tools", createsImages: false, readsPdf: true },
+  opencode: {
+    name: "OpenCode",
+    mark: "Oc",
+    ability: "Edits with free models or your provider",
+    note: "Some free models learn from your chats.",
+    createsImages: false,
+    readsPdf: false,
+  },
 };
 
 export type AgentModel = { id: string; label: string; isDefault: boolean };
@@ -26,6 +34,7 @@ export type AgentTurn = {
   turnId: string;
   sessionId: string | undefined;
   model: string | undefined;
+  folder: string;
   input: Promise<AgentInput>;
 };
 
@@ -44,5 +53,6 @@ export type SetupStep = "install" | "sign-in";
 
 export type AgentApi = {
   probe(agent: AgentId): Promise<AgentState>;
+  prepare(agent: AgentId): Promise<AgentState | undefined>;
   connect(agent: AgentId, step: SetupStep): Promise<void>;
 };

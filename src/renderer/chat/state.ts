@@ -16,7 +16,7 @@ import { type Area, documentInFront } from "@shared/editor";
 import { create } from "zustand";
 import { useEditor } from "../editor-state";
 import { readableError } from "./errors";
-import { currentModel } from "./models";
+import { canReply, currentModel } from "./models";
 
 export type Draft = { text: string; attachments: Attachment[]; reading: string[]; withContext: boolean };
 
@@ -48,10 +48,7 @@ const newConversation = (previous?: Conversation): Conversation => ({
 });
 
 export const useCanRetry = (replyId: string) =>
-  useChat(
-    ({ conversation, agents, workingId, choosing }) =>
-      !workingId && !choosing && agents[conversation.agent]?.kind === "ready" && conversation.messages.at(-1)?.id === replyId,
-  );
+  useChat((state) => !state.workingId && !state.choosing && canReply(state) && state.conversation.messages.at(-1)?.id === replyId);
 
 export const useChat = create<ChatState>()(() => ({
   agents: {},
@@ -382,11 +379,11 @@ async function pagesOf(name: string, bytes: Uint8Array) {
 }
 
 async function resend(messageId: string, text: string) {
-  const { conversation, agents, workingId, choosing } = get();
+  const { conversation, workingId, choosing } = get();
   const index = conversation.messages.findIndex(({ id }) => id === messageId);
   const message = conversation.messages[index];
   if (message?.role !== "user" || workingId || choosing) return;
-  if (agents[conversation.agent]?.kind !== "ready" || (!text.trim() && !message.attachments.length)) return;
+  if (!canReply(get()) || (!text.trim() && !message.attachments.length)) return;
   const { agent } = conversation;
   const session = conversation.sessions[agent];
   const sessions = session && session.seen <= index ? { [agent]: session } : {};
@@ -431,6 +428,10 @@ const NO_FOLDER = "That folder could not be opened. Choose it again.";
 export const chat = {
   async init() {
     window.chat.onEvent(receive);
+    useChat.subscribe(({ agents, conversation: { agent } }, before) => {
+      const isNew = agent !== before.conversation.agent || before.agents[agent]?.kind !== "ready";
+      if (isNew && agents[agent]?.kind === "ready") void chat.prepare(agent);
+    });
     for (const agent of AGENT_IDS) void chat.probe(agent);
     window.shell.onFocus(() => {
       for (const agent of AGENT_IDS) if (get().agents[agent] && get().agents[agent]?.kind !== "ready") void chat.probe(agent);
@@ -447,6 +448,12 @@ export const chat = {
     const probe = nextProbe(agent);
     const state = await window.agents.probe(agent);
     if (probe === probes.get(agent)) set(({ agents }) => ({ agents: { ...agents, [agent]: state } }));
+  },
+
+  async prepare(agent: AgentId) {
+    const probe = probes.get(agent);
+    const state = await window.agents.prepare(agent);
+    if (state && probe === probes.get(agent)) set(({ agents }) => ({ agents: { ...agents, [agent]: state } }));
   },
 
   async open(id: string) {
@@ -559,12 +566,12 @@ export const chat = {
   },
 
   send() {
-    const { conversation, draft, agents, workingId, choosing } = get();
+    const { conversation, draft, workingId, choosing } = get();
     const document = documentInFront(useEditor.getState());
     const { area } = useEditor.getState();
     const text = draft.text.trim();
     if ((!text && !draft.attachments.length) || draft.reading.length || workingId || choosing) return;
-    if (agents[conversation.agent]?.kind !== "ready") return;
+    if (!canReply(get())) return;
     set({ draft: EMPTY_DRAFT });
     void start({
       before: conversation,
@@ -596,9 +603,9 @@ export const chat = {
   },
 
   retry(replyId: string, redo?: Redo) {
-    const { conversation, agents, workingId, choosing } = get();
+    const { conversation, workingId, choosing } = get();
     const message = questionOf(conversation, replyId);
-    if (!message || workingId || choosing || agents[conversation.agent]?.kind !== "ready") return putBack(redo);
+    if (!message || workingId || choosing || !canReply(get())) return putBack(redo);
     const { text, attachments, context } = message;
     void start({ before: conversation, base: conversation, text, attachments, about: context, redo });
   },

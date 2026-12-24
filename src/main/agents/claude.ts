@@ -5,21 +5,13 @@ import { extname } from "node:path";
 import type { AgentInput, AgentModel, AgentState, FailureReason } from "@shared/agent";
 import { TOKEN_VARIABLE, type ToolEndpoint } from "../tools/server";
 import { findAgent, onJsonLines, readOutput, startAgent, stopAgent } from "./launch";
-import { type AgentRunner, type Emit, INSTRUCTIONS, type RunnerTurn, untilStopLimit } from "./runner";
+import { type AgentRunner, type Emit, INSTRUCTIONS, MEDIA_TYPES, type RunnerTurn, untilStopLimit } from "./runner";
 
 const MODELS: AgentModel[] = [
   { id: "opus", label: "Claude Opus", isDefault: false },
   { id: "sonnet", label: "Claude Sonnet", isDefault: true },
   { id: "haiku", label: "Claude Haiku", isDefault: false },
 ];
-
-const MEDIA_TYPES: Record<string, string> = {
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".webp": "image/webp",
-  ".gif": "image/gif",
-};
 
 type ContentBlock = { type: string; id?: string; name?: string; input?: unknown; text?: string; tool_use_id?: string; is_error?: boolean };
 

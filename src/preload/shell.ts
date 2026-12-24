@@ -32,6 +32,7 @@ const api: ShellApi = {
 
 const agents: AgentApi = {
   probe: (agent) => ipcRenderer.invoke("agent:probe", agent),
+  prepare: (agent) => ipcRenderer.invoke("agent:prepare", agent),
   connect: (agent, step) => ipcRenderer.invoke("agent:connect", agent, step),
 };
 

@@ -7,6 +7,7 @@ import { AgentNotice } from "./AgentNotice";
 import { AgentPicker } from "./AgentPicker";
 import { AttachmentChip } from "./AttachmentChip";
 import { LiveContext } from "./ContextChip";
+import { canReply } from "./models";
 import { ProjectChip } from "./ProjectChip";
 import { chat, sendsContext, useChat } from "./state";
 
@@ -14,7 +15,7 @@ export function Composer() {
   const conversation = useChat((state) => state.conversation);
   const draft = useChat((state) => state.draft);
   const notice = useChat((state) => state.saveErrors[state.conversation.id] || state.notice);
-  const ready = useChat((state) => state.agents[conversation.agent]?.kind === "ready");
+  const ready = useChat(canReply);
   const input = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const workingId = useChat((state) => state.workingId);

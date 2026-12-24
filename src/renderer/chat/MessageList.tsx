@@ -10,6 +10,7 @@ import { AttachmentChip } from "./AttachmentChip";
 import { SentContext } from "./ContextChip";
 import { EditCard } from "./EditCard";
 import { ImageResult } from "./ImageResult";
+import { canReply } from "./models";
 import { groupSteps, StepRow } from "./Steps";
 import { chat, useChat } from "./state";
 
@@ -189,9 +190,7 @@ export function MessageList() {
   const content = useRef<HTMLDivElement>(null);
   const [atBottom, setAtBottom] = useState(true);
   const { id, messages } = conversation;
-  const locked = useChat(
-    (state) => state.workingId !== undefined || state.choosing || state.agents[state.conversation.agent]?.kind !== "ready",
-  );
+  const locked = useChat((state) => state.workingId !== undefined || state.choosing || !canReply(state));
   const empty = !messages.length;
 
   useLayoutEffect(() => {

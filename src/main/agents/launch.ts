@@ -24,7 +24,7 @@ async function readSearchPath() {
         join(process.env.LOCALAPPDATA ?? join(home, "AppData", "Local"), "Programs", "OpenAI", "Codex", "bin"),
         join(home, ".local", "bin"),
       ]
-    : [join(home, ".local", "bin"), join(home, ".claude", "local"), "/opt/homebrew/bin", "/usr/local/bin"];
+    : [join(home, ".local", "bin"), join(home, ".claude", "local"), join(home, ".opencode", "bin"), "/opt/homebrew/bin", "/usr/local/bin"];
   let login = "";
   if (!windows && process.env.SHELL) {
     try {
@@ -79,8 +79,13 @@ export async function readOutput(launch: Launch, args: string[]) {
   return stdout;
 }
 
-export function startAgent(launch: Launch, args: string[], env: NodeJS.ProcessEnv = {}) {
-  return spawn(launch.file, [...launch.args, ...args], { cwd: workspace(), env: { ...launch.env, ...env }, windowsHide: true });
+export function startAgent(launch: Launch, args: string[], env: NodeJS.ProcessEnv = {}, ownGroup = false) {
+  return spawn(launch.file, [...launch.args, ...args], {
+    cwd: workspace(),
+    env: { ...launch.env, ...env },
+    windowsHide: true,
+    detached: ownGroup && !windows,
+  });
 }
 
 export function onJsonLines(child: ChildProcessWithoutNullStreams, listener: (message: Record<string, unknown>) => void) {
@@ -103,4 +108,18 @@ export function stopAgent(child: ChildProcessWithoutNullStreams) {
     child.kill("SIGTERM");
     setTimeout(() => child.kill("SIGKILL"), 2000).unref();
   }
+}
+
+export function stopGroup(child: ChildProcessWithoutNullStreams) {
+  const { pid } = child;
+  if (windows || !pid) return stopAgent(child);
+  const send = (signal: NodeJS.Signals) => {
+    try {
+      process.kill(-pid, signal);
+    } catch (error) {
+      if (!["ESRCH", "EPERM"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+    }
+  };
+  send("SIGTERM");
+  setTimeout(() => send("SIGKILL"), 2000).unref();
 }
