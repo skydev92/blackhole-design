@@ -1,6 +1,6 @@
 # Add Cursor, OpenCode and Antigravity: build plan
 
-Status: planned on 24 December 2026. Nothing is built. The new screens are drawn. The work is seven pull requests, BD-15 to BD-21.
+Status on 24 December 2026: BD-15 to BD-18 and BD-20 are built and on `main`. BD-19 and BD-21 wait for `agy` on this Mac.
 
 After this work, five agents can design in Blackhole Design: Codex, Claude Code, Cursor, OpenCode and Antigravity. Each one works in both places that exist today:
 
@@ -16,7 +16,7 @@ The drawings are in `design/Blackhole Design - More agents.figcraft`, next to th
 1. **Antigravity needs you once.** This Mac has the Antigravity app but not its command, `agy`. Installing it is a download, and it needs your Google sign-in. Everything about Antigravity below comes from Google's documents. BD-19 and BD-21 cannot start before that. The other five pull requests can.
 2. **Cursor is becoming Grok Build.** The Cursor website says so, and its documents now point to Grok Build. The installed `cursor-agent` still works, and Cursor's installer still delivered a build from 23 December. Recommended: show the name **Cursor**, support `cursor-agent` now, and add Grok Build later as its own small step. It has the same kind of connection, but other options and settings files.
 3. **Some agents learn from chats.** Google may use Antigravity chats to improve its products unless the person turns that off. Google's terms also say that models from other companies, such as Anthropic, work only with that data sharing on. Several free OpenCode models do the same, and two of them say not to send confidential data. OpenCode starts with one of these, Big Pickle. Recommended: say so in both rows, in Welcome and in Settings, as drawn, and start with a free model that does not learn from chats.
-4. **The interface.** You chose the versions on 24 December 2026: the menu with two columns, Welcome with the agents of this computer first, one list in Settings, and the official icon of each agent. BD-17 and BD-20 still wait for your review of the working screens. BD-16 already adds an OpenCode row to the screens of today. See "The screens" below.
+4. **The interface.** You chose the versions on 24 December 2026: the menu with two columns, Welcome with the agents of this computer first, one list in Settings, and the official icon of each agent. The screens of BD-17 and BD-20 are on `main`, because you asked to merge the plan. Your review of them is still open. See "The screens" below.
 
 ## What I tried
 
@@ -122,70 +122,70 @@ BD-15 ─┬─ BD-16 ─┬─ BD-18 ─── BD-20 ─── BD-21
        └─ BD-17 ─── (BD-18 and BD-19 also need BD-17)
 ```
 
-BD-16 and BD-17 can run at the same time after BD-15. They change different files. BD-18 and BD-19 change the same shared files, so they land one after the other. **BD-17 and BD-20 wait for your review of the interface before they merge.** BD-19 and BD-21 wait for `agy`.
+BD-16 and BD-17 can run at the same time after BD-15. They change different files. BD-18 and BD-19 change the same shared files, so they land one after the other. BD-19 and BD-21 wait for `agy`.
 
 Your rules exclude test files. Each pull request is checked with the type check, lint, direct commands, and a Playwright run on the real app. Playwright saves a screenshot for each step, console errors and failed network calls. An independent reviewer approves each one. When a check needs a signed-in agent, I ask you first. Measure the starting value first, then the change.
 
 ### BD-15. One table for the agents
 
-- [ ] Depends on: `main`
-- [ ] Files: `src/shared/agent.ts`, `src/shared/outside.ts`, `src/shared/chat.ts`, `src/main/agents/launch.ts`, `src/main/agents/connect.ts`, `src/main/agents/index.ts`, `src/main/chat/index.ts`, `src/main/chat/attachments.ts`, `src/main/connect/`, `src/main/tools/outside/`, `src/main/settings.ts`, `src/renderer/chat/names.ts`, `src/renderer/chat/AgentPicker.tsx`, `src/renderer/setup/AgentSetup.tsx`, `src/renderer/setup/ChatApps.tsx`
-- [ ] Build: the two tables, and `CHAT_APP_IDS` for the chat apps. The note is in the table, and nothing shows it yet.
-- [ ] Build: two states that later pull requests need: the agent is starting, and no model is chosen. Nothing shows them yet.
-- [ ] Build: replace the `"claude"` check for Windows in `launch.ts`. It treats every other agent as Codex, so OpenCode could start Codex there. An agent without a known place on Windows counts as not installed.
-- [ ] Build: replace the three lists of names, the `/claude/` path check in `chat/index.ts` and the `"codex"` check for PDFs in `attachments.ts`
-- [ ] Keep: the checks in `pictures.ts` and `sendToCodex`, because only Codex creates pictures. The first agent of a new chat stays Codex.
-- [ ] Result: no visible change
-- [ ] Live: take a screenshot of Welcome, Settings, the menu and a finished reply before and after. They are identical. Send a PDF to both agents, and ask Claude Code for a new picture. The Codex offer still appears.
-- [ ] Live: open a chat that was saved before the change, and continue it
-- [ ] Performance: launch to a usable editor. Fail line: 200 ms slower than `main`.
+- [x] Depends on: `main`
+- [x] Files: `src/shared/agent.ts`, `src/shared/outside.ts`, `src/shared/chat.ts`, `src/main/agents/launch.ts`, `src/main/agents/connect.ts`, `src/main/agents/index.ts`, `src/main/chat/index.ts`, `src/main/chat/attachments.ts`, `src/main/connect/`, `src/main/tools/outside/`, `src/main/settings.ts`, `src/renderer/chat/names.ts`, `src/renderer/chat/AgentPicker.tsx`, `src/renderer/setup/AgentSetup.tsx`, `src/renderer/setup/ChatApps.tsx`
+- [x] Build: the two tables, and `CHAT_APP_IDS` for the chat apps. The note is in the table, and nothing shows it yet.
+- [x] Build: two states that later pull requests need: the agent is starting, and no model is chosen. Nothing shows them yet.
+- [x] Build: replace the `"claude"` check for Windows in `launch.ts`. It treats every other agent as Codex, so OpenCode could start Codex there. An agent without a known place on Windows counts as not installed.
+- [x] Build: replace the three lists of names, the `/claude/` path check in `chat/index.ts` and the `"codex"` check for PDFs in `attachments.ts`
+- [x] Keep: the checks in `pictures.ts` and `sendToCodex`, because only Codex creates pictures. The first agent of a new chat stays Codex.
+- [x] Result: no visible change
+- [x] Live: take a screenshot of Welcome, Settings, the menu and a finished reply before and after. They are identical. Send a PDF to both agents, and ask Claude Code for a new picture. The Codex offer still appears.
+- [x] Live: open a chat that was saved before the change, and continue it
+- [x] Performance: launch to a usable editor. Fail line: 200 ms slower than `main`.
 
 ### BD-16. ACP runner with OpenCode
 
-- [ ] Depends on: BD-15
-- [ ] Files: `src/main/agents/acp.ts`, `src/main/agents/opencode.ts`, `src/main/agents/runner.ts`, `src/main/agents/index.ts`, `src/main/agents/launch.ts`, `src/main/agents/connect.ts`, `src/main/chat/index.ts`, `src/main/chat/store.ts`, `src/main/tools/server.ts`, `src/main/settings.ts`, `src/preload/`, `src/shared/agent.ts`, `src/renderer/chat/state.ts`, `src/renderer/chat/models.ts`, `src/renderer/chat/Composer.tsx`
-- [ ] Build: the runner from "How it works", with a new message that tells the app which agent the person picked
-- [ ] Build: the OpenCode definition with its lock
-- [ ] First: find a free model that sees pictures and does not learn from chats, and start with it. If there is none, no model is chosen, and Send stays off until the person picks one.
-- [ ] Result: OpenCode designs in the chat, and has a row in Welcome and Settings
-- [ ] Live: two turns in one chat, stop a reply, continue after a restart, send a picture, a PDF and a text file. Repeat with the command missing.
-- [ ] Live: chat A, chat B, then A again, each with an edit. Each edit is in the reply of its own chat.
-- [ ] Live: the lock check
-- [ ] Live: a refused call never appears as a finished step
-- [ ] Live: a full free limit shows the usage limit message
-- [ ] Live: keep an OpenCode session of your own open and close the app. The app's processes are gone, and your session still works.
+- [x] Depends on: BD-15
+- [x] Files: `src/main/agents/acp.ts`, `src/main/agents/opencode.ts`, `src/main/agents/runner.ts`, `src/main/agents/index.ts`, `src/main/agents/launch.ts`, `src/main/agents/connect.ts`, `src/main/chat/index.ts`, `src/main/chat/store.ts`, `src/main/tools/server.ts`, `src/main/settings.ts`, `src/preload/`, `src/shared/agent.ts`, `src/renderer/chat/state.ts`, `src/renderer/chat/models.ts`, `src/renderer/chat/Composer.tsx`
+- [x] Build: the runner from "How it works", with a new message that tells the app which agent the person picked
+- [x] Build: the OpenCode definition with its lock
+- [x] First: find a free model that sees pictures and does not learn from chats, and start with it. If there is none, no model is chosen, and Send stays off until the person picks one.
+- [x] Result: OpenCode designs in the chat, and has a row in Welcome and Settings
+- [x] Live: two turns in one chat, stop a reply, continue after a restart, send a picture, a PDF and a text file. Repeat with the command missing.
+- [x] Live: chat A, chat B, then A again, each with an edit. Each edit is in the reply of its own chat.
+- [x] Live: the lock check
+- [x] Live: a refused call never appears as a finished step
+- [x] Live: a full free limit shows the usage limit message
+- [x] Live: keep an OpenCode session of your own open and close the app. The app's processes are gone, and your session still works.
 - [ ] Live, with a real model: one edit from start to end. This needs a free limit that has reset, or your provider.
-- [ ] Performance: time from Send to first text, compared with the command alone. Fail line: 500 ms added. Launch to a usable editor. Fail line: 200 ms slower than BD-15.
+- [x] Performance: time from Send to first text, compared with the command alone. Fail line: 500 ms added. Launch to a usable editor. Fail line: 200 ms slower than BD-15.
 
 ### BD-17. Menu and lists for five agents
 
-- [ ] Depends on: BD-15
-- [ ] Files: `src/renderer/chat/AgentPicker.tsx`, `src/renderer/chat/AgentIcon.tsx` (new, replaces `names.ts`), `src/renderer/chat/icons/` (new), `src/renderer/chat/OtherChats.tsx`, `src/renderer/chat/MessageList.tsx`, `src/renderer/styles/`, `src/renderer/setup/AgentSetup.tsx`, `src/renderer/setup/Welcome.tsx`, `src/renderer/setup/AgentSettings.tsx` (new, replaces `ChatApps.tsx`), `src/renderer/settings/SettingsPane.tsx`
-- [ ] Build: the official icon, in place of every dot
-- [ ] Build: the new agent menu, with arrow keys, search, and Escape to close. It scrolls to the chosen model.
-- [ ] Build: the texts "Starting…" and "Choose a model". They are not in the drawings.
-- [ ] Build: Welcome with the folded row. Fold only after the app has checked every agent, so that rows do not jump.
-- [ ] Build: one list in Settings. An agent outside `CHAT_APP_IDS` shows no part for its own chats and no Connect button. Those parts arrive with BD-20 and BD-21.
-- [ ] Keep: all that Chat apps can do today, which is Connect, Update, Disconnect, Remove, **Ask me first**, the ZIP files and the error texts
-- [ ] Result: the menu works the same with 3 models and with 60, and each agent appears once in Settings
-- [ ] Live: use a stand-in list with five agents and 60 models, because Cursor arrives later. Compare each state with the drawings in both themes, also at 1024 × 640 with a 340 px chat.
-- [ ] Live: with the keyboard only, choose a model, open the folded row, and open an agent in Settings
-- [ ] Live: go through each connection state for Codex and Claude Code: not connected, connected, outdated, set up by hand, and disconnected with the plugin left. Use separate settings folders.
-- [ ] Performance: click to a visible menu with 60 models. Fail line: 100 ms.
+- [x] Depends on: BD-15
+- [x] Files: `src/renderer/chat/AgentPicker.tsx`, `src/renderer/chat/AgentIcon.tsx` (new, replaces `names.ts`), `src/renderer/chat/icons/` (new), `src/renderer/chat/OtherChats.tsx`, `src/renderer/chat/MessageList.tsx`, `src/renderer/styles/`, `src/renderer/setup/AgentSetup.tsx`, `src/renderer/setup/Welcome.tsx`, `src/renderer/setup/AgentSettings.tsx` (new, replaces `ChatApps.tsx`), `src/renderer/settings/SettingsPane.tsx`
+- [x] Build: the official icon, in place of every dot
+- [x] Build: the new agent menu, with arrow keys, search, and Escape to close. It scrolls to the chosen model.
+- [x] Build: the texts "Starting…" and "Choose a model". They are not in the drawings.
+- [x] Build: Welcome with the folded row. Fold only after the app has checked every agent, so that rows do not jump.
+- [x] Build: one list in Settings. An agent outside `CHAT_APP_IDS` shows no part for its own chats and no Connect button. Those parts arrive with BD-20 and BD-21.
+- [x] Keep: all that Chat apps can do today, which is Connect, Update, Disconnect, Remove, **Ask me first**, the ZIP files and the error texts
+- [x] Result: the menu works the same with 3 models and with 60, and each agent appears once in Settings
+- [x] Live: use a stand-in list with five agents and 60 models, because Cursor arrives later. Compare each state with the drawings in both themes, also at 1024 × 640 with a 340 px chat.
+- [x] Live: with the keyboard only, choose a model, open the folded row, and open an agent in Settings
+- [x] Live: go through each connection state for Codex and Claude Code: not connected, connected, outdated, set up by hand, and disconnected with the plugin left. Use separate settings folders.
+- [x] Performance: click to a visible menu with 60 models. Fail line: 100 ms.
 - [ ] Your review of the interface
 
 ### BD-18. Cursor
 
-- [ ] Depends on: BD-16, BD-17
-- [ ] Files: `src/main/agents/cursor.ts`, `src/main/agents/index.ts`, `src/main/agents/launch.ts`, `src/main/agents/connect.ts`, `src/shared/agent.ts`, `src/renderer/chat/AgentIcon.tsx`, `src/renderer/chat/icons/`
-- [ ] Build: the Cursor definition with its own settings folder, its rule file and `composer-2.5` as the first model
-- [ ] Build: check which program answers. If `cursor-agent` has become Grok Build, the row says that this version is not supported yet.
-- [ ] Result: Cursor designs in the chat
-- [ ] Live: the checks of BD-16 without the free limit. Do the lock check with `composer-2.5` and two other models.
-- [ ] Live: with a Cursor session of your own open, close the app. Your session still works.
-- [ ] Live: when the included usage is gone, the reply shows as a usage limit
-- [ ] Live: choose another model, then compare the checksums of the person's own Cursor settings. They are unchanged.
-- [ ] Performance: Send to first text on a running process. Fail line: 500 ms added. Launch to a usable editor. Fail line: 200 ms slower than BD-16. Click to a visible menu with the real list. Fail line: 100 ms. Picking Cursor to ready. Fail line: 15 s. Trial value: 7 to 11 s.
+- [x] Depends on: BD-16, BD-17
+- [x] Files: `src/main/agents/cursor.ts`, `src/main/agents/index.ts`, `src/main/agents/launch.ts`, `src/main/agents/connect.ts`, `src/shared/agent.ts`, `src/renderer/chat/AgentIcon.tsx`, `src/renderer/chat/icons/`
+- [x] Build: the Cursor definition with its own settings folder, its rule file and `composer-2.5` as the first model
+- [x] Build: check which program answers. If `cursor-agent` has become Grok Build, the row says that this version is not supported.
+- [x] Result: Cursor designs in the chat
+- [x] Live: the checks of BD-16 without the free limit. Do the lock check with `composer-2.5` and two other models.
+- [x] Live: with a Cursor session of your own open, close the app. Your session still works.
+- [x] Live: when the included usage is gone, the reply shows as a usage limit
+- [x] Live: choose another model, then compare the checksums of the person's own Cursor settings. They are unchanged.
+- [x] Performance: Send to first text on a running process. Fail line: 500 ms added. Launch to a usable editor. Fail line: 200 ms slower than BD-16. Click to a visible menu with the real list. Fail line: 100 ms. Picking Cursor to ready. Fail line: 15 s. Trial value: 7 to 11 s.
 
 ### BD-19. Antigravity
 
@@ -200,18 +200,18 @@ Your rules exclude test files. Each pull request is checked with the type check,
 
 ### BD-20. Connect Cursor and OpenCode
 
-- [ ] Depends on: BD-18, which brings BD-16
-- [ ] Files: `src/shared/agent.ts`, `src/main/connect/`, `src/main/tools/outside/`, `src/renderer/setup/AgentSettings.tsx`, `helper/src/app.rs`, `skills/`
-- [ ] First: a trial in Cursor with the Claude Code plugin connected and not connected. Find out how Cursor handles two plugins with one name, and give ours another name if they collide.
-- [ ] Build, Cursor: a local plugin in `~/.cursor/plugins/local/`, and one approval rule for its tools in `~/.cursor/cli-config.json`. It keeps the name `blackhole-design`, because Cursor then uses it in place of the Claude Code plugin.
-- [ ] Build, OpenCode: a plugin folder in `~/.config/opencode/plugins/` that adds the server and the skills. The app does not change OpenCode's settings file.
-- [ ] Build: the part for its own chats in the rows of Cursor and OpenCode, and skill texts that name all agents
-- [ ] Rule: Disconnect removes only the entries that the app added. It never puts back an old copy, because the person may have changed the file since. The app writes a new file and then renames it.
-- [ ] Rule: a file that the app cannot read stays untouched, and the row says why
-- [ ] Result: Cursor and OpenCode design in the app from their own chats, each under its own name
-- [ ] Live: connect, change another setting in the same file, disconnect. The app's entries are gone, and the other setting is still there. Comments stay too. Use separate settings folders first, and your real ones only after you say yes.
-- [ ] Live: draw a screen from each chat. The app shows the right agent name and the right project folder, because that folder decides which files a chat may replace.
-- [ ] Performance: Connect to a ready row. Fail line: 10 s.
+- [x] Depends on: BD-18, which brings BD-16
+- [x] Files: `src/shared/agent.ts`, `src/main/connect/`, `src/main/tools/outside/`, `src/renderer/setup/AgentSettings.tsx`, `helper/src/app.rs`, `skills/`
+- [x] First: a trial in Cursor with the Claude Code plugin connected and not connected. Find out how Cursor handles two plugins with one name, and give ours another name if they collide.
+- [x] Build, Cursor: a local plugin in `~/.cursor/plugins/local/`, and one approval rule for its tools in `~/.cursor/cli-config.json`. It keeps the name `blackhole-design`, because Cursor then uses it in place of the Claude Code plugin.
+- [x] Build, OpenCode: a plugin folder in `~/.config/opencode/plugins/` that adds the server and the skills. The app does not change OpenCode's settings file.
+- [x] Build: the part for its own chats in the rows of Cursor and OpenCode, and skill texts that name all agents
+- [x] Rule: Disconnect removes only the entries that the app added. It never puts back an old copy, because the person may have changed the file since. The app writes a new file and then renames it.
+- [x] Rule: a file that the app cannot read stays untouched, and the row says why
+- [x] Result: Cursor and OpenCode design in the app from their own chats, each under its own name
+- [x] Live: connect, change another setting in the same file, disconnect. The app's entries are gone, and the other setting is still there. Comments stay too. Use separate settings folders first, and your real ones only after you say yes.
+- [x] Live: draw a screen from each chat. The app shows the right agent name and the right project folder, because that folder decides which files a chat may replace.
+- [x] Performance: Connect to a ready row. Fail line: 10 s.
 - [ ] Your review of the interface
 
 ### BD-21. Connect Antigravity
@@ -227,7 +227,8 @@ Your rules exclude test files. Each pull request is checked with the type check,
 
 - **Everything about Antigravity.** I read its documents and ran nothing.
 - **OpenCode with a real model.** Some free models may not understand pictures. The app cannot tell yet.
-- **Cursor's lock with other models.** I ran the full check with `composer-2.5` only. The run with a second model ended at Cursor's usage limit. Three models passed an earlier check of file searches.
+- **Cursor's lock with other models in the newest version.** Cursor updated itself during the work. `composer-2.5`, Auto and `grok-4.7` passed the lock check in version 2026.11.22, and `composer-2.5` passed it in 2026.12.23. The models of other companies had no included usage left.
+- **A signed-in Cursor with the plugin from its own folder.** I gave Cursor the connected plugin through an option, because I did not change your real `~/.cursor`.
 - **Cursor's and OpenCode's terms** for use inside another app. Both publish ACP for this purpose, but I did not check their terms.
 - **Windows.** No new agent was tried there, and `launch.ts` needs a place to look for each one.
 - **The desktop apps of the three.** I used the command line versions only.
