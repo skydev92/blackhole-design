@@ -1,8 +1,8 @@
 # Add Cursor, OpenCode and Antigravity: build plan
 
-Status on 24 December 2026: BD-15 to BD-18 and BD-20 are built and on `main`. BD-19 and BD-21 wait for `agy` on this Mac.
+Status on 24 December 2026: BD-15 to BD-18 and BD-20 are built and on `main`. Antigravity, which is BD-19 and BD-21, is postponed by your decision. Nothing of it is built.
 
-After this work, five agents can design in Blackhole Design: Codex, Claude Code, Cursor, OpenCode and Antigravity. Each one works in both places that exist today:
+Four agents can design in Blackhole Design: Codex, Claude Code, Cursor and OpenCode. Antigravity can follow as the fifth. Each one works in both places that exist today:
 
 1. **Inside the app.** The chat runs the person's own command line agent with their own plan.
 2. **From its own chat.** The person connects the agent in Settings, and it designs through the Blackhole Design plugin or MCP server.
@@ -13,7 +13,7 @@ The drawings are in `design/Blackhole Design - More agents.figcraft`, next to th
 
 ## Decisions for you
 
-1. **Antigravity needs you once.** This Mac has the Antigravity app but not its command, `agy`. Installing it is a download, and it needs your Google sign-in. Everything about Antigravity below comes from Google's documents. BD-19 and BD-21 cannot start before that. The other five pull requests can.
+1. **Antigravity is postponed. To resume it, it needs you once.** This Mac has the Antigravity app but not its command, `agy`. Installing it is a download, and it needs your Google sign-in. Everything about Antigravity below comes from Google's documents. BD-19 and BD-21 cannot start before that. The other five pull requests can.
 2. **Cursor is becoming Grok Build.** The Cursor website says so, and its documents now point to Grok Build. The installed `cursor-agent` still works, and Cursor's installer still delivered a build from 23 December. Recommended: show the name **Cursor**, support `cursor-agent` now, and add Grok Build later as its own small step. It has the same kind of connection, but other options and settings files.
 3. **Some agents learn from chats.** Google may use Antigravity chats to improve its products unless the person turns that off. Google's terms also say that models from other companies, such as Anthropic, work only with that data sharing on. Several free OpenCode models do the same, and two of them say not to send confidential data. OpenCode starts with one of these, Big Pickle. Recommended: say so in both rows, in Welcome and in Settings, as drawn, and start with a free model that does not learn from chats.
 4. **The interface.** You chose the versions on 24 December 2026: the menu with two columns, Welcome with the agents of this computer first, one list in Settings, and the official icon of each agent. The screens of BD-17 and BD-20 are on `main`, because you asked to merge the plan. Your review of them is still open. See "The screens" below.
@@ -122,7 +122,7 @@ BD-15 ─┬─ BD-16 ─┬─ BD-18 ─── BD-20 ─── BD-21
        └─ BD-17 ─── (BD-18 and BD-19 also need BD-17)
 ```
 
-BD-16 and BD-17 can run at the same time after BD-15. They change different files. BD-18 and BD-19 change the same shared files, so they land one after the other. BD-19 and BD-21 wait for `agy`.
+BD-16 and BD-17 can run at the same time after BD-15. They change different files. BD-18 and BD-19 change the same shared files, so they land one after the other. BD-19 and BD-21 are postponed. They need `agy` first.
 
 Your rules exclude test files. Each pull request is checked with the type check, lint, direct commands, and a Playwright run on the real app. Playwright saves a screenshot for each step, console errors and failed network calls. An independent reviewer approves each one. When a check needs a signed-in agent, I ask you first. Measure the starting value first, then the change.
 
@@ -187,7 +187,7 @@ Your rules exclude test files. Each pull request is checked with the type check,
 - [x] Live: choose another model, then compare the checksums of the person's own Cursor settings. They are unchanged.
 - [x] Performance: Send to first text on a running process. Fail line: 500 ms added. Launch to a usable editor. Fail line: 200 ms slower than BD-16. Click to a visible menu with the real list. Fail line: 100 ms. Picking Cursor to ready. Fail line: 15 s. Trial value: 7 to 11 s.
 
-### BD-19. Antigravity
+### BD-19. Antigravity (postponed)
 
 - [ ] Depends on: BD-16, BD-17, and `agy` installed and signed in by you
 - [ ] Files: `src/main/agents/antigravity.ts`, and the same shared files as BD-18
@@ -214,7 +214,7 @@ Your rules exclude test files. Each pull request is checked with the type check,
 - [x] Performance: Connect to a ready row. Fail line: 10 s.
 - [ ] Your review of the interface
 
-### BD-21. Connect Antigravity
+### BD-21. Connect Antigravity (postponed)
 
 - [ ] Depends on: BD-19, BD-20
 - [ ] Files: `src/shared/agent.ts`, `src/main/connect/`, `src/main/tools/outside/`, `src/renderer/setup/AgentSettings.tsx`, `helper/src/app.rs`, `skills/`
@@ -244,6 +244,7 @@ Your rules exclude test files. Each pull request is checked with the type check,
 
 ## Not in this version
 
+- Antigravity
 - Grok Build
 - Image creation with the new agents
 - A setting for how hard a model thinks
