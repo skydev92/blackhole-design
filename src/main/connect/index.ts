@@ -1,5 +1,5 @@
 import { rmSync } from "node:fs";
-import { AGENTS, CHAT_APP_IDS, type ChatAppId } from "@shared/agent";
+import { AGENTS, CHAT_APP_IDS, type ChatAppId, type ZipAppId } from "@shared/agent";
 import type { ChatAppState } from "@shared/outside";
 import { type BrowserWindow, dialog, ipcMain, shell } from "electron";
 import { findAgent, type Launch, readOutput } from "../agents/launch";
@@ -7,14 +7,15 @@ import type { EditorBridge } from "../editor/bridge";
 import { settings, updateSettings } from "../settings";
 import type { ChatAppAccess } from "../tools/outside";
 import { chatApps } from "../tools/outside/access";
+import { installFolder, removeFolder } from "./folders";
 import { PLUGIN, pluginDir, pluginEdition, saveZips, writePlugin } from "./plugin";
 
 const ID = `${PLUGIN}@${PLUGIN}`;
 
-const INSTALL: Record<ChatAppId, string[]> = { claude: ["install", ID], codex: ["add", ID] };
-const REMOVE: Record<ChatAppId, string[]> = { claude: ["uninstall", ID], codex: ["remove", ID] };
+const INSTALL: Record<ZipAppId, string[]> = { claude: ["install", ID], codex: ["add", ID] };
+const REMOVE: Record<ZipAppId, string[]> = { claude: ["uninstall", ID], codex: ["remove", ID] };
 
-const LIST: Record<ChatAppId, string[]> = { claude: ["list", "--json"], codex: ["list", "--marketplace", PLUGIN, "--json"] };
+const LIST: Record<ZipAppId, string[]> = { claude: ["list", "--json"], codex: ["list", "--marketplace", PLUGIN, "--json"] };
 
 const plugin = (launch: Launch, args: string[]) => readOutput(launch, ["plugin", ...args]);
 
@@ -31,18 +32,20 @@ const reasonOf = (error: unknown) => {
   return stderr?.trim().split("\n").at(-1) || message;
 };
 
-async function removeFrom(launch: Launch, agent: ChatAppId) {
+async function removeFrom(launch: Launch, agent: ZipAppId) {
   await plugin(launch, REMOVE[agent]).catch(() => undefined);
   await plugin(launch, ["marketplace", "remove", PLUGIN]).catch(() => undefined);
 }
 
 async function installPlugin(launch: Launch, agent: ChatAppId) {
+  if (agent === "cursor" || agent === "opencode") return installFolder(agent);
   await removeFrom(launch, agent);
   await plugin(launch, ["marketplace", "add", pluginDir()]);
   await plugin(launch, INSTALL[agent]);
 }
 
 async function removePlugin(agent: ChatAppId) {
+  if (agent === "cursor" || agent === "opencode") return removeFolder(agent);
   const launch = await launchOf(agent);
   await plugin(launch, REMOVE[agent]).catch(() => undefined);
   const isKept = (await plugin(launch, LIST[agent])).includes(ID);
@@ -105,7 +108,7 @@ export function serveConnect(window: BrowserWindow, bridge: EditorBridge, access
     if (list().every(({ setup }) => setup === "none")) rmSync(pluginDir(), { recursive: true, force: true });
   };
 
-  const save = async (agent: ChatAppId) => {
+  const save = async (agent: ZipAppId) => {
     const { filePaths } = await dialog.showOpenDialog(window, {
       properties: ["openDirectory", "createDirectory"],
       buttonLabel: "Save Here",
@@ -131,5 +134,5 @@ export function serveConnect(window: BrowserWindow, bridge: EditorBridge, access
   ipcMain.handle("chat-apps:set-asks", (_event, agent: ChatAppId, asks: boolean) =>
     inTurn(async () => chatApps()[agent] && (await access.set(agent, { asks: asks === true }))),
   );
-  ipcMain.handle("chat-apps:save-zip", (_event, agent: ChatAppId) => inTurn(() => save(agent)));
+  ipcMain.handle("chat-apps:save-zip", (_event, agent: ZipAppId) => inTurn(() => save(agent)));
 }

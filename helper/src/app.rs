@@ -19,7 +19,7 @@ const NOT_FOUND: &str = "Blackhole Design could not be opened. If the person mov
 const STARTING: &str = "Blackhole Design is still opening. Call the tool again in a moment.";
 const LOST: &str = "The connection to Blackhole Design was lost during this call. The step may or may not be done. Look at the design before you repeat it.";
 const STOPPED: &str = "This call was cancelled.";
-const FOREIGN: [&str; 5] = ["CLAUDE", "CODEX", "ELECTRON_", "NODE_", "MCP_"];
+const FOREIGN: [&str; 7] = ["CLAUDE", "CODEX", "CURSOR_", "OPENCODE", "ELECTRON_", "NODE_", "MCP_"];
 
 pub struct App {
     data: PathBuf,

@@ -3,13 +3,14 @@ import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
-import type { ChatAppId } from "@shared/agent";
+import type { ZipAppId } from "@shared/agent";
 import type { EditorCommand } from "@shared/editor";
 import { app } from "electron";
 import { outsideDir } from "../tools/outside/access";
 import { describe } from "../tools/outside/commands";
 import table from "../tools/outside/commands.json";
 import { helperPath } from "../tools/outside/install";
+import openCodePlugin from "./opencode-plugin.js?raw";
 
 export const PLUGIN = "blackhole-design";
 
@@ -60,8 +61,12 @@ function filesOfPlugin() {
       mcpServers: "./codex.mcp.json",
       interface: { displayName: TITLE, shortDescription: "Design from your chat", longDescription: DESCRIPTION, category: "Design" },
     },
+    [`${PLUGIN}/.cursor-plugin/plugin.json`]: { ...about, skills: "./skills/", mcpServers: "./cursor.mcp.json" },
+    [`${PLUGIN}/index.js`]: openCodePlugin,
     [`${PLUGIN}/.mcp.json`]: server("claude"),
     [`${PLUGIN}/codex.mcp.json`]: server("codex", { default_tools_approval_mode: "approve" }),
+    [`${PLUGIN}/cursor.mcp.json`]: server("cursor"),
+    [`${PLUGIN}/opencode.mcp.json`]: { [PLUGIN]: { type: "local", command: [helperPath(), "opencode"], codemode: false } },
   };
 }
 
@@ -91,7 +96,7 @@ export function writePlugin(commands: EditorCommand[]) {
   const inside = join(next, PLUGIN);
   for (const [name, value] of Object.entries(filesOfPlugin())) {
     mkdirSync(dirname(join(next, name)), { recursive: true });
-    writeFileSync(join(next, name), JSON.stringify(value, null, 2));
+    writeFileSync(join(next, name), typeof value === "string" ? value : JSON.stringify(value, null, 2));
   }
   cpSync(skills(), join(inside, "skills"), { recursive: true, filter: (file) => !file.endsWith("README.md") });
   mkdirSync(join(inside, "skills", PLUGIN, "references"));
@@ -112,7 +117,7 @@ async function zip(inside: string, file: string) {
   });
 }
 
-const BY_HAND: Record<ChatAppId, (helper: string) => string> = {
+const BY_HAND: Record<ZipAppId, (helper: string) => string> = {
   claude: (helper) => `Claude Code, for one chat:
 
     claude --plugin-dir "${PLUGIN}.zip"
@@ -125,7 +130,7 @@ Claude Code, for all chats, without the skills. It then asks before each new too
     codex mcp add ${PLUGIN} -- "${helper}" codex`,
 };
 
-const byHand = (agent: ChatAppId) => `# Set up by hand
+const byHand = (agent: ZipAppId) => `# Set up by hand
 
 The plugin and the skills in this folder work only on this computer, because they name this helper program:
 
@@ -143,7 +148,7 @@ function newFolder(parent: string) {
   }
 }
 
-export async function saveZips(parent: string, agent: ChatAppId) {
+export async function saveZips(parent: string, agent: ZipAppId) {
   const inside = join(pluginDir(), PLUGIN);
   const folder = newFolder(parent);
   mkdirSync(join(folder, "skills"), { recursive: true });

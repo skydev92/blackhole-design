@@ -203,8 +203,8 @@ Your rules exclude test files. Each pull request is checked with the type check,
 - [ ] Depends on: BD-18, which brings BD-16
 - [ ] Files: `src/shared/agent.ts`, `src/main/connect/`, `src/main/tools/outside/`, `src/renderer/setup/AgentSettings.tsx`, `helper/src/app.rs`, `skills/`
 - [ ] First: a trial in Cursor with the Claude Code plugin connected and not connected. Find out how Cursor handles two plugins with one name, and give ours another name if they collide.
-- [ ] Build, Cursor: a local plugin in `~/.cursor/plugins/local/`, and one approval rule for its tools
-- [ ] Build, OpenCode: one server entry with `"codemode": false` and one skills folder in its settings file. OpenCode has no command that removes a server.
+- [ ] Build, Cursor: a local plugin in `~/.cursor/plugins/local/`, and one approval rule for its tools in `~/.cursor/cli-config.json`. It keeps the name `blackhole-design`, because Cursor then uses it in place of the Claude Code plugin.
+- [ ] Build, OpenCode: a plugin folder in `~/.config/opencode/plugins/` that adds the server and the skills. The app does not change OpenCode's settings file.
 - [ ] Build: the part for its own chats in the rows of Cursor and OpenCode, and skill texts that name all agents
 - [ ] Rule: Disconnect removes only the entries that the app added. It never puts back an old copy, because the person may have changed the file since. The app writes a new file and then renames it.
 - [ ] Rule: a file that the app cannot read stays untouched, and the row says why
@@ -227,7 +227,6 @@ Your rules exclude test files. Each pull request is checked with the type check,
 
 - **Everything about Antigravity.** I read its documents and ran nothing.
 - **OpenCode with a real model.** Some free models may not understand pictures. The app cannot tell yet.
-- **Connect for Cursor beside the Claude Code plugin.** In my trial, Cursor used the installed plugin and not mine. I have not seen a Cursor plugin of ours work.
 - **Cursor's lock with other models.** I ran the full check with `composer-2.5` only. The run with a second model ended at Cursor's usage limit. Three models passed an earlier check of file searches.
 - **Cursor's and OpenCode's terms** for use inside another app. Both publish ACP for this purpose, but I did not check their terms.
 - **Windows.** No new agent was tried there, and `launch.ts` needs a place to look for each one.

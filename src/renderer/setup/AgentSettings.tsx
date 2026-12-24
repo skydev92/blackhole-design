@@ -1,4 +1,4 @@
-import { AGENTS, type AgentId, type ChatAppId } from "@shared/agent";
+import { AGENTS, type AgentId, ZIP_APP_IDS } from "@shared/agent";
 import type { ChatAppState } from "@shared/outside";
 import clsx from "clsx";
 import { ChevronRight } from "lucide-react";
@@ -18,8 +18,6 @@ const OWN_CHATS: Record<ChatAppState["setup"], string> = {
 
 const CONNECT: Partial<Record<ChatAppState["setup"], string>> = { none: "Connect", "by-hand": "Connect", outdated: "Update" };
 
-const ZIP_APPS: AgentId[] = ["codex", "claude"] satisfies ChatAppId[];
-
 type Change = (work: Promise<ChatAppState[]>) => Promise<void>;
 
 function readyText(agent: AgentId, setup: ChatAppState["setup"] | undefined) {
@@ -33,6 +31,7 @@ type Doing = { busy: boolean; change: (label: string, work: Promise<ChatAppState
 
 function OwnChats({ agent, setup, asks, connect, busy, change }: ChatAppState & Doing & { connect: ReactNode }) {
   const { name } = AGENTS[agent];
+  const zipApp = ZIP_APP_IDS.find((id) => id === agent);
   const removeLabel = setup === "left" ? "Remove" : "Disconnect";
   return (
     <>
@@ -71,13 +70,13 @@ function OwnChats({ agent, setup, asks, connect, busy, change }: ChatAppState & 
           </span>
         </label>
       )}
-      {ZIP_APPS.includes(agent) && (
+      {zipApp && (
         <div className="flex items-center gap-3 text-xs">
           <p className="flex-1 text-pretty text-secondary">Or set up its desktop app by hand</p>
           <ActionButton
             aria-label={`Save the ZIP for ${name}`}
             disabled={busy}
-            onClick={() => change("Saving…", window.chatApps.saveZip(agent))}
+            onClick={() => change("Saving…", window.chatApps.saveZip(zipApp))}
           >
             Save ZIP
           </ActionButton>
@@ -94,7 +93,7 @@ function AgentSettingsRow({ agent, app, onChange }: { agent: AgentId; app: ChatA
   const [failure, setFailure] = useState("");
   const { name, ability } = AGENTS[agent];
   const isMissing = state?.kind === "missing";
-  const canOpen = !isMissing || (app && app.setup !== "none") || ZIP_APPS.includes(agent);
+  const canOpen = !isMissing || (app && app.setup !== "none") || ZIP_APP_IDS.some((id) => id === agent);
   const connectLabel = app && !isMissing && CONNECT[app.setup];
   const change = async (label: string, work: Promise<ChatAppState[]>) => {
     setDoing(label);

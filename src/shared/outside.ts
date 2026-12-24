@@ -1,4 +1,4 @@
-import type { ChatAppId } from "./agent";
+import type { ChatAppId, ZipAppId } from "./agent";
 import type { AgentEdit } from "./chat";
 
 export type OutsideQuestion = { id: string; agent: ChatAppId; message: string; detail: string };
@@ -22,7 +22,7 @@ export type ChatAppsApi = {
   connect(agent: ChatAppId): Promise<ChatAppState[]>;
   disconnect(agent: ChatAppId): Promise<ChatAppState[]>;
   setAsks(agent: ChatAppId, asks: boolean): Promise<ChatAppState[]>;
-  saveZip(agent: ChatAppId): Promise<ChatAppState[]>;
+  saveZip(agent: ZipAppId): Promise<ChatAppState[]>;
   getState(): Promise<OutsideState>;
   onState(listener: (state: OutsideState) => void): () => void;
   answer(question: string, allowed: boolean): void;

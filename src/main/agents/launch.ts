@@ -13,6 +13,21 @@ const windows = process.platform === "win32";
 
 export type Launch = { file: string; args: string[]; env: NodeJS.ProcessEnv };
 
+const PLACES = ["XDG_CONFIG_HOME", "CURSOR_CONFIG_DIR", "OPENCODE_CONFIG_DIR"] as const;
+
+export type SettingsPlaces = Partial<Record<(typeof PLACES)[number], string>>;
+
+export async function settingsPlaces(): Promise<SettingsPlaces> {
+  if (windows || !process.env.SHELL) return process.env;
+  const print = PLACES.map((name) => `printf "\\n__${name}__%s\\n" "$${name}"`).join("; ");
+  try {
+    const { stdout } = await run(process.env.SHELL, ["-ilc", print], { timeout: 5000 });
+    return Object.fromEntries(PLACES.map((name) => [name, new RegExp(`__${name}__(.*)`).exec(stdout)?.[1]]));
+  } catch {
+    return process.env;
+  }
+}
+
 let searchPath: Promise<string> | undefined;
 
 async function readSearchPath() {

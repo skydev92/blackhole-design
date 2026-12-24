@@ -1,8 +1,12 @@
 export const AGENT_IDS = ["codex", "claude", "cursor", "opencode"] as const;
 export type AgentId = (typeof AGENT_IDS)[number];
 
-export const CHAT_APP_IDS = ["codex", "claude"] as const satisfies readonly AgentId[];
+export const CHAT_APP_IDS = ["codex", "claude", "cursor", "opencode"] as const satisfies readonly AgentId[];
 export type ChatAppId = (typeof CHAT_APP_IDS)[number];
+
+export const ZIP_APP_IDS = ["codex", "claude"] as const satisfies readonly ChatAppId[];
+export type ZipAppId = (typeof ZIP_APP_IDS)[number];
+export type FolderAppId = Exclude<ChatAppId, ZipAppId>;
 
 type About = { name: string; ability: string; note?: string; createsImages: boolean; readsPdf: boolean };
 

@@ -1,6 +1,6 @@
 # Blackhole Design
 
-Design in the Blackhole Design app from a chat in Claude Code or Codex. The agent can read your open design, draw screens, change the selected layer, place pictures, save, keep versions and export files. You see each step in the app, can stop it at any time, and can undo changes to a design.
+Design in the Blackhole Design app from a chat in Codex, Claude Code, Cursor or OpenCode. The agent can read your open design, draw screens, change the selected layer, place pictures, save, keep versions and export files. You see each step in the app, can stop it at any time, and can undo changes to a design.
 
 The plugin approves its own tools, so your chat app does not ask before each design step. It approves nothing else.
 
@@ -15,4 +15,4 @@ Start a new chat after you install the plugin. Then ask for a design, for exampl
 
 ## Settings
 
-Open **Settings › Chat apps** in Blackhole Design to connect or disconnect a chat app, and to choose whether the app asks you before an agent works.
+Open **Settings › Agents** in Blackhole Design to connect or disconnect a chat app, and to choose whether the app asks you before an agent works.

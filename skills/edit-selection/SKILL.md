@@ -26,4 +26,4 @@ The tools take an area as `{"x": …, "y": …, "width": …, "height": …}`, s
 - To fill a marked area, call `editor_place_image` with the marked area as `area`.
 - To repaint a picture, first look at it with `editor_look`, the layer and `original: true`. Then create the new picture, and place it.
 - Codex can create pictures. Give `editor_place_image` the path of the picture that you created in this chat.
-- Claude Code cannot create pictures. Say so, and offer to place a picture from the project folder. The person can also ask Codex, or use the chat inside Blackhole Design.
+- Claude Code, Cursor and OpenCode cannot create pictures for a design. Say so, and offer to place a picture from the project folder. The person can also ask Codex, or use the chat inside Blackhole Design.
